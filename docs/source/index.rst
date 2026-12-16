@@ -42,6 +42,12 @@ __ https://arxiv.org/abs/2004.03701
    docker
    reference
 
+.. toctree::
+   :maxdepth: 2
+   :caption: Mathematical background
+
+   math/snr-normalisation
+
 Indices and tables
 ------------------
 

@@ -44,6 +44,7 @@ docs = [
   "sphinx>=7.4,<8; python_version < '3.11'",
   "sphinx>=8.2,<9; python_version >= '3.11'",
   "sphinx-rtd-theme>=3,<4",
+  "myst-parser>=3,<5",
 ]
 dev = [
   "build>=1.0",
