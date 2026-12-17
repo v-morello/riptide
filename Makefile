@@ -27,8 +27,14 @@ check-sdist: ## Build and smoke-test the source distribution in a temporary virt
 docs: ## Build clean HTML documentation in docs/build/html
 	$(MAKE) -C docs clean html SPHINXOPTS="$(DOCS_SPHINXOPTS)"
 
-install: ## Install the package in editable mode with dev and docs dependencies
+install: ## Install the package in editable mode with all extra dependencies
 	pip install -e '.[dev,docs]'
+
+install-dev: ## Install the package in editable mode with dev dependencies
+	pip install -e '.[dev]'
+
+install-docs: ## Install the package in editable mode with docs dependencies
+	pip install -e '.[docs]'
 
 lint: ## Run the linter
 	ruff check src tests
@@ -45,9 +51,9 @@ test: ## Run the unit tests and print a coverage report
 	pytest --cov=src/ --cov-report=term-missing
 
 ci: ## Run all checks for continuous integration
-	$(MAKE) docs
 	$(MAKE) lint
 	$(MAKE) test
 	$(MAKE) check-sdist
+	$(MAKE) docs
 
-.PHONY: check-sdist docs install lint help test ci
+.PHONY: check-sdist docs install install-dev install-docs lint help test ci
