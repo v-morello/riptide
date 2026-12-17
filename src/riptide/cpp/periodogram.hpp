@@ -178,14 +178,14 @@ void periodogram(
         for (size_t bins = bstart; bins <= bstop; ++bins)
             {
             const size_t rows = n / bins;
-            const float stdnoise = sqrt(rows * downsampled_variance(size, f));
+            const double noisevar = rows * downsampled_variance(size, f);
             const double period_ceil = std::min(period_max_samples, bins + 1.0);
             const size_t rows_eval = std::min(rows, ceilshift(rows, bins, period_ceil));
 
             transform(input, rows, bins, ffabuf, ffaout);
             
             auto block = ConstBlock(ffaout, rows_eval, bins);
-            snr2(block, widths, num_widths, stdnoise, snr);
+            snr2(block, widths, num_widths, noisevar, 0.0, snr);
 
             for (size_t s = 0; s < rows_eval; ++s)
                 {

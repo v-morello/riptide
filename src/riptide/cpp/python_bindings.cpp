@@ -93,7 +93,7 @@ py::array_t<float> ffa2(py::array_t<float> arr_input)
     return output;
 }
 
-py::array_t<float> snr1(py::array_t<float> arr_x, py::array_t<size_t> arr_widths, float stdnoise)
+py::array_t<float> snr1(py::array_t<float> arr_x, py::array_t<size_t> arr_widths, double noisevar, double noisecov1)
 {
     assert_c_contiguous(arr_x);
     assert_c_contiguous(arr_widths);
@@ -103,17 +103,17 @@ py::array_t<float> snr1(py::array_t<float> arr_x, py::array_t<size_t> arr_widths
     auto widths = arr_widths.unchecked<1>();
     const size_t num_widths = widths.size();
 
-    riptide::check_stdnoise(stdnoise);
+    riptide::check_noise_moments(noisevar, noisecov1);
     riptide::check_trial_widths(widths.data(0), num_widths, size); 
 
     auto arr_output = new_cstyle_array<float>({num_widths});
 
-    riptide::snr1(x.data(0), size, widths.data(0), num_widths, stdnoise, arr_output.mutable_data(0));
+    riptide::snr1(x.data(0), size, widths.data(0), num_widths, noisevar, noisecov1, arr_output.mutable_data(0));
     return arr_output;
 }
 
 
-py::array_t<float> snr2(py::array_t<float> arr_x, py::array_t<size_t> arr_widths, float stdnoise)
+py::array_t<float> snr2(py::array_t<float> arr_x, py::array_t<size_t> arr_widths, double noisevar, double noisecov1)
 {
     assert_c_contiguous(arr_x);
     assert_c_contiguous(arr_widths);
@@ -124,13 +124,13 @@ py::array_t<float> snr2(py::array_t<float> arr_x, py::array_t<size_t> arr_widths
     auto widths = arr_widths.unchecked<1>();
     const size_t num_widths = widths.size();
 
-    riptide::check_stdnoise(stdnoise);
+    riptide::check_noise_moments(noisevar, noisecov1);
     riptide::check_trial_widths(widths.data(0), num_widths, cols); 
 
     auto arr_output = new_cstyle_array<float>({rows, num_widths});
     auto block = riptide::ConstBlock(x.data(0, 0), rows, cols);
 
-    riptide::snr2(block, widths.data(0), num_widths, stdnoise, arr_output.mutable_data(0, 0));
+    riptide::snr2(block, widths.data(0), num_widths, noisevar, noisecov1, arr_output.mutable_data(0, 0));
     return arr_output;
 }
 
@@ -220,13 +220,46 @@ PYBIND11_MODULE(libcpp, m)
     );
 
     m.def(
-        "snr1", &snr1, py::arg("data"), py::arg("widths"), py::arg("stdnoise") = 1.0,
-        "S/N of a single pulse profile for multiple boxcar filter widths"
+        "snr1", &snr1, py::arg("data"), py::arg("widths"), py::arg("noisevar") = 1.0, py::arg("noisecov1") = 0.0,
+        "Compute the S/N of one pulse profile for each trial width.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "data : ndarray\n"
+        "    One-dimensional input profile.\n"
+        "widths : ndarray\n"
+        "    Trial widths, each greater than 0 and less than the profile size.\n"
+        "noisevar : float\n"
+        "    Variance of each folded-profile bin.\n"
+        "noisecov1 : float\n"
+        "    Circular covariance between adjacent folded-profile bins.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "snr : ndarray\n"
+        "    S/N values, one for each trial width."
     );
 
     m.def(
-        "snr2", &snr2, py::arg("data"), py::arg("widths"), py::arg("stdnoise") = 1.0,
-        "S/N of multiple pulse profiles for multiple boxcar filter widths. 'data' must be a 2D array with shape (num_profiles, num_bins)."
+        "snr2", &snr2, py::arg("data"), py::arg("widths"), py::arg("noisevar") = 1.0, py::arg("noisecov1") = 0.0,
+        "Compute S/N values for multiple pulse profiles and trial widths.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "data : ndarray\n"
+        "    Two-dimensional input profiles with shape "
+        "(num_profiles, num_bins), one profile per row.\n"
+        "widths : ndarray\n"
+        "    Trial widths, each greater than 0 and less than ``num_bins``.\n"
+        "noisevar : float\n"
+        "    Variance of each folded-profile bin.\n"
+        "noisecov1 : float\n"
+        "    Circular covariance between adjacent folded-profile bins.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "snr : ndarray\n"
+        "    S/N values with shape (num_profiles, num_widths)."
     );
 
     m.def(
