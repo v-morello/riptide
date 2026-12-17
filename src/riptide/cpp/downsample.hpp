@@ -4,6 +4,7 @@
 #include <cstddef> // size_t
 #include <cmath>
 #include <stdexcept>
+#include <tuple>
 
 namespace riptide {
 
@@ -24,21 +25,23 @@ size_t downsampled_size(size_t num_samples, double f)
     }
 
 /*
-Variance of background Gaussian noise after downsampling a time series with 'num_samples' elements by a real-valued factor f.
+Per-sample variance and lag-1 covariance of background Gaussian noise after
+downsampling a time series with 'num_samples' elements by a real-valued factor f.
 */
-double downsampled_variance(size_t num_samples, double f)
+std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double f)
     {
     const double k = round(f);
     const double r = std::abs(f - k);
     const double x = downsampled_size(num_samples, f) * r;
+    // ponytail: keep the current variance approximation and zero covariance until the rational/continuum moments are implemented.
     if (x > 1)
-        return f - 1.0 / 3.0;
+        return std::make_tuple(f - 1.0 / 3.0, 0.0);
     // This is the case where the downsampling factor is close to an integer,
     // meaning that the extremely small "tail" of the downsampling window
     // collects a fraction of a sample on its right/left edge that progressively
     // increases/decreases from 0 to x / x to 0.
     else
-        return k - x + 2.0 / 3.0 * x * x;
+        return std::make_tuple(k - x + 2.0 / 3.0 * x * x, 0.0);
     }
 
 
