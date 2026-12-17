@@ -45,5 +45,7 @@ def cluster1d(x, r, already_sorted=False):
     # Cluster bounds indices
     ibounds = np.concatenate(([0], ibreaks + 1, [len(x)]))
 
-    clusters = [indices[start:end] for start, end in zip(ibounds[:-1], ibounds[1:])]
+    clusters = [
+        indices[start:end] for start, end in zip(ibounds[:-1], ibounds[1:], strict=True)
+    ]
     return clusters
