@@ -15,14 +15,14 @@ license = "MIT"
 license-files = ["LICENSE"]
 maintainers = [{name = "Vincent Morello", email = "vmorello@gmail.com"}]
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 
 classifiers = [
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.9",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Programming Language :: C++",
   "Operating System :: Unix",
   "Operating System :: MacOS :: MacOS X",
@@ -41,8 +41,7 @@ dependencies = [
 
 [project.optional-dependencies]
 docs = [
-  "sphinx>=7.4,<8; python_version < '3.11'",
-  "sphinx>=8.2,<9; python_version >= '3.11'",
+  "sphinx>=8.2,<9",
   "sphinx-rtd-theme>=3,<4",
 ]
 dev = [
@@ -83,7 +82,6 @@ ignore = [
     "D104",  # undocumented-public-package
     "D203",  # incorrect-blank-line-before-class
     "D213",  # multi-line-summary-second-line
-    "UP045", # Optional[] is required for Python 3.9 compatibility
 ]
 
 [tool.ruff.lint.pydocstyle]

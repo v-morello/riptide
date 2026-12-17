@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import (
     BaseModel,
@@ -24,17 +24,17 @@ class DataConfig(ConfigModel):
     """Input data format and optional observing-band parameters."""
 
     format: Literal["presto", "sigproc"]
-    fmin: Optional[PositiveFloat] = None
-    fmax: Optional[PositiveFloat] = None
-    nchans: Optional[PositiveInt] = None
+    fmin: PositiveFloat | None = None
+    fmax: PositiveFloat | None = None
+    nchans: PositiveInt | None = None
 
 
 class DMSelectConfig(ConfigModel):
     """Dispersion-measure trial selection parameters."""
 
-    min: Optional[float] = None
-    max: Optional[float] = None
-    dmsinb_max: Optional[PositiveFloat] = None
+    min: float | None = None
+    max: float | None = None
+    dmsinb_max: PositiveFloat | None = None
 
 
 class DereddeningConfig(ConfigModel):
@@ -80,7 +80,7 @@ class CandidateConfig(ConfigModel):
     """Parameters for generated candidate files."""
 
     bins: PositiveInt
-    subints: Optional[PositiveInt] = 32
+    subints: PositiveInt | None = 32
 
 
 class SearchRangeConfig(ConfigModel):
@@ -110,10 +110,10 @@ class HarmonicFlaggingConfig(ConfigModel):
 class CandidateFiltersConfig(ConfigModel):
     """Filters applied before candidate files are produced."""
 
-    dm_min: Optional[float] = None
-    snr_min: Optional[float] = None
+    dm_min: float | None = None
+    snr_min: float | None = None
     remove_harmonics: bool = False
-    max_number: Optional[PositiveInt] = None
+    max_number: PositiveInt | None = None
 
 
 class PipelineConfig(ConfigModel):
@@ -136,7 +136,7 @@ class PipelineConfig(ConfigModel):
     @model_validator(mode="after")
     def validate_ranges(self) -> PipelineConfig:
         """Validate that search ranges are ordered and contiguous."""
-        for previous, current in zip(self.ranges[:-1], self.ranges[1:]):
+        for previous, current in zip(self.ranges[:-1], self.ranges[1:], strict=True):
             if previous.ffa_search.period_max != current.ffa_search.period_min:
                 raise ValueError(
                     "search ranges must be ordered and contiguous: "
