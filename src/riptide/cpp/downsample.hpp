@@ -4,6 +4,7 @@
 #include <cstddef> // size_t
 #include <cmath>
 #include <stdexcept>
+#include <tuple>
 
 namespace riptide {
 
@@ -23,26 +24,37 @@ size_t downsampled_size(size_t num_samples, double f)
     return floor(num_samples / f);
     }
 
-/*
-Variance of background Gaussian noise after downsampling a time series with 'num_samples' elements by a real-valued factor f.
-*/
-double downsampled_variance(size_t num_samples, double f)
+/**
+ * Estimate per-output-sample background noise variance and lag-1 covariance,
+ * assuming unit variance in the input time series.
+ *
+ * @param num_samples Number of samples in the input time series.
+ * @param f Downsampling factor.
+ * @return A tuple of per-output-sample variance and circular lag-1 covariance,
+ *         in units of input variance.
+ */
+std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double f)
     {
-    const double k = round(f);
-    const double r = std::abs(f - k);
-    const double x = downsampled_size(num_samples, f) * r;
-    if (x > 1)
-        return f - 1.0 / 3.0;
-    // This is the case where the downsampling factor is close to an integer,
-    // meaning that the extremely small "tail" of the downsampling window
-    // collects a fraction of a sample on its right/left edge that progressively
-    // increases/decreases from 0 to x / x to 0.
-    else
-        return k - x + 2.0 / 3.0 * x * x;
+    const double nearest_integer_factor = round(f);
+    const size_t num_outputs = downsampled_size(num_samples, f);
+    const double phase_drift_per_output = std::abs(f - nearest_integer_factor);
+    const double total_phase_drift = num_outputs * phase_drift_per_output;
+
+    // When phases span more than one sample, use the continuum moments.
+    if (total_phase_drift > 1.0)
+        return std::make_tuple(f - 1.0 / 3.0, 1.0 / 6.0);
+
+    // Near an integer, phases cover only [0, total_phase_drift]; retain the
+    // near-integer variance and average covariance over that partial sweep.
+    const double noisevar = nearest_integer_factor - total_phase_drift
+        + 2.0 / 3.0 * total_phase_drift * total_phase_drift;
+    const double noisecov1 = total_phase_drift / 2.0
+        - total_phase_drift * total_phase_drift / 3.0;
+    return std::make_tuple(noisevar, noisecov1);
     }
 
 
-/* 
+/*
 Downsample input array by a real-valued factor. Output must have capacity for floor((size - 1.0) / f) elements
 */
 void downsample(const float* __restrict__ in, size_t size, double f, float* __restrict__ out)
@@ -65,7 +77,7 @@ void downsample(const float* __restrict__ in, size_t size, double f, float* __re
         // minimum (inclusive) and maximum (inclusive)
         // input sample indices that must be read to compute output sample k
         const size_t imin = floor(start);
-        // NOTE: floor() is OK in imax calculation, 
+        // NOTE: floor() is OK in imax calculation,
         // because the input sample index imax covers the input x-coordinate range [imax, imax+1]
         // NOTE 2: when f divides size, for the last output sample we have end = N,
         // hence the need to enforce imax < N

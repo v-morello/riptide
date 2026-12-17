@@ -56,7 +56,7 @@ def runner_presto_fakepsr(fname_conf, outdir):
     assert abs(topcand.params["period"] - SIGNAL_PERIOD) < PERIOD_TOLERANCE
     assert topcand.params["dm"] == EXPECTED_DM
     assert topcand.params["width"] == EXPECTED_WIDTH
-    assert abs(topcand.params["snr"] - 18.5) < SNR_TOLERANCE
+    assert abs(topcand.params["snr"] - 18.1) < SNR_TOLERANCE
 
 
 def runner_presto_purenoise(fname_conf, outdir):

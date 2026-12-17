@@ -58,7 +58,7 @@ py::array_t<float> fused_rollback_add(py::array_t<float> arr_x, py::array_t<floa
     }
     assert_c_contiguous(arr_x);
     assert_c_contiguous(arr_y);
-    
+
     auto x = arr_x.unchecked<1>();
     auto y = arr_y.unchecked<1>();
     const size_t size = x.size();
@@ -104,7 +104,7 @@ py::array_t<float> snr1(py::array_t<float> arr_x, py::array_t<size_t> arr_widths
     const size_t num_widths = widths.size();
 
     riptide::check_noise_moments(noisevar, noisecov1);
-    riptide::check_trial_widths(widths.data(0), num_widths, size); 
+    riptide::check_trial_widths(widths.data(0), num_widths, size);
 
     auto arr_output = new_cstyle_array<float>({num_widths});
 
@@ -125,7 +125,7 @@ py::array_t<float> snr2(py::array_t<float> arr_x, py::array_t<size_t> arr_widths
     const size_t num_widths = widths.size();
 
     riptide::check_noise_moments(noisevar, noisecov1);
-    riptide::check_trial_widths(widths.data(0), num_widths, cols); 
+    riptide::check_trial_widths(widths.data(0), num_widths, cols);
 
     auto arr_output = new_cstyle_array<float>({rows, num_widths});
     auto block = riptide::ConstBlock(x.data(0, 0), rows, cols);
@@ -149,6 +149,18 @@ py::array_t<float> downsample(py::array_t<float> arr_x, double f)
 
     riptide::downsample(x.data(0), size, f, output.mutable_data(0));
     return output;
+}
+
+std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double factor)
+{
+    if (num_samples == 0 || !(factor >= 1.0 && factor <= num_samples))
+    {
+        throw std::invalid_argument(
+            "num_samples must be > 0 and factor must satisfy 1 <= factor <= num_samples"
+        );
+    }
+
+    return riptide::downsampled_noise_moments(num_samples, factor);
 }
 
 
@@ -175,8 +187,8 @@ std::tuple< py::array_t<double>, py::array_t<uint32_t>, py::array_t<float> > per
     auto snrs = new_cstyle_array<float>({length, num_widths});
 
     riptide::periodogram(
-        data.data(0), size, tsamp, widths.data(0), num_widths, 
-        period_min, period_max, bins_min, bins_max, 
+        data.data(0), size, tsamp, widths.data(0), num_widths,
+        period_min, period_max, bins_min, bins_max,
         periods.mutable_data(0), foldbins.mutable_data(0), snrs.mutable_data(0)
         );
 
@@ -205,17 +217,17 @@ PYBIND11_MODULE(libcpp, m)
     );
 
     m.def(
-        "fused_rollback_add", &fused_rollback_add, 
+        "fused_rollback_add", &fused_rollback_add,
         "Add x with y rolled backwards by shift elements, and store the result in z. shift must be positive. In numpy that would equivalent to: z = x + roll(y, -shift)"
     );
 
     m.def(
-        "circular_prefix_sum", &circular_prefix_sum, 
+        "circular_prefix_sum", &circular_prefix_sum,
         "Compute the circular prefix sum of the input array over nsum elements"
     );
 
     m.def(
-        "ffa2", &ffa2, 
+        "ffa2", &ffa2,
         "FFA transform a 2D input array"
     );
 
@@ -265,6 +277,25 @@ PYBIND11_MODULE(libcpp, m)
     m.def(
         "downsample", &downsample, py::arg("data"), py::arg("factor"),
         "Downsample data by a real-valued factor"
+    );
+
+    m.def(
+        "downsampled_noise_moments", &downsampled_noise_moments,
+        py::arg("num_samples"), py::arg("factor"),
+        "Estimate per-output-sample background noise moments.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "num_samples : int\n"
+        "    Number of samples in the input time series; must be positive.\n"
+        "factor : float\n"
+        "    Downsampling factor, from 1 through ``num_samples``, inclusive.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "noisevar, noisecov1 : float\n"
+        "    Per-output-sample variance and circular lag-1 covariance in units "
+        "of input variance, returned as a tuple."
     );
 
     m.def(
