@@ -23,13 +23,13 @@ void periodogram_check_arg(bool condition, std::string const& errmsg)
 
 
 void periodogram_check_arguments(
-    size_t size, 
+    size_t size,
     double tsamp,
-    double period_min, 
-    double period_max, 
-    size_t bins_min, 
+    double period_min,
+    double period_max,
+    size_t bins_min,
     size_t bins_max)
-    {    
+    {
     periodogram_check_arg(tsamp > 0, "tsamp must be > 0");
     periodogram_check_arg(period_min > 0, "period_min must be > 0");
     periodogram_check_arg(period_max > period_min, "period_max must be > period_min");
@@ -42,7 +42,7 @@ void periodogram_check_arguments(
 
 /*
 Returns the first shift in an FFA transform that corresponds to a trial period
-equal to, or greater than pmax. pmax must be expressed in units of the 
+equal to, or greater than pmax. pmax must be expressed in units of the
 sampling interval.
 
 This function is useful to calculate how many rows of an FFA transform should
@@ -111,7 +111,7 @@ size_t periodogram_length(
 
 /*
 Compute the periodogram of a time series that has been normalised to zero mean and unit variance.
-Outputs are: trial periods (num_periods elements), number of phase bins used in the fold (num_periods elements), 
+Outputs are: trial periods (num_periods elements), number of phase bins used in the fold (num_periods elements),
 and signal to noise ratio (num_periods * num_widths elements)
 */
 void periodogram(
@@ -161,7 +161,7 @@ void periodogram(
         // original resolution.
         if (f == 1) {
             input = data;
-        }            
+        }
         else {
             downsample(data, size, f, input_mem.get());
             input = input_mem.get();
@@ -178,14 +178,21 @@ void periodogram(
         for (size_t bins = bstart; bins <= bstop; ++bins)
             {
             const size_t rows = n / bins;
-            const double noisevar = rows * downsampled_variance(size, f);
+            const auto [data_noisevar, data_noisecov1] = downsampled_noise_moments(size, f);
             const double period_ceil = std::min(period_max_samples, bins + 1.0);
             const size_t rows_eval = std::min(rows, ceilshift(rows, bins, period_ceil));
 
             transform(input, rows, bins, ffabuf, ffaout);
-            
+
             auto block = ConstBlock(ffaout, rows_eval, bins);
-            snr2(block, widths, num_widths, noisevar, 0.0, snr);
+            snr2(
+                block,
+                widths,
+                num_widths,
+                rows * data_noisevar,
+                rows * data_noisecov1,
+                snr
+            );
 
             for (size_t s = 0; s < rows_eval; ++s)
                 {
