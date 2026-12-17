@@ -30,18 +30,22 @@ downsampling a time series with 'num_samples' elements by a real-valued factor f
 */
 std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double f)
     {
-    const double k = round(f);
-    const double r = std::abs(f - k);
-    const double x = downsampled_size(num_samples, f) * r;
-    // ponytail: keep the current variance approximation and zero covariance until the rational/continuum moments are implemented.
-    if (x > 1)
-        return std::make_tuple(f - 1.0 / 3.0, 0.0);
-    // This is the case where the downsampling factor is close to an integer,
-    // meaning that the extremely small "tail" of the downsampling window
-    // collects a fraction of a sample on its right/left edge that progressively
-    // increases/decreases from 0 to x / x to 0.
-    else
-        return std::make_tuple(k - x + 2.0 / 3.0 * x * x, 0.0);
+    const double nearest_integer_factor = round(f);
+    const size_t num_outputs = downsampled_size(num_samples, f);
+    const double phase_drift_per_output = std::abs(f - nearest_integer_factor);
+    const double total_phase_drift = num_outputs * phase_drift_per_output;
+
+    // When phases span more than one sample, use the continuum moments.
+    if (total_phase_drift > 1.0)
+        return std::make_tuple(f - 1.0 / 3.0, 1.0 / 6.0);
+
+    // Near an integer, phases cover only [0, total_phase_drift]; retain the
+    // near-integer variance and average covariance over that partial sweep.
+    const double noisevar = nearest_integer_factor - total_phase_drift
+        + 2.0 / 3.0 * total_phase_drift * total_phase_drift;
+    const double noisecov1 = total_phase_drift / 2.0
+        - total_phase_drift * total_phase_drift / 3.0;
+    return std::make_tuple(noisevar, noisecov1);
     }
 
 
