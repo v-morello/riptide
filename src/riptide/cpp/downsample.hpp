@@ -24,10 +24,15 @@ size_t downsampled_size(size_t num_samples, double f)
     return floor(num_samples / f);
     }
 
-/*
-Per-sample variance and lag-1 covariance of background Gaussian noise after
-downsampling a time series with 'num_samples' elements by a real-valued factor f.
-*/
+/**
+ * Estimate per-output-sample background noise variance and lag-1 covariance,
+ * assuming unit variance in the input time series.
+ *
+ * @param num_samples Number of samples in the input time series.
+ * @param f Downsampling factor.
+ * @return A tuple of per-output-sample variance and circular lag-1 covariance,
+ *         in units of input variance.
+ */
 std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double f)
     {
     const double nearest_integer_factor = round(f);
@@ -49,7 +54,7 @@ std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double 
     }
 
 
-/* 
+/*
 Downsample input array by a real-valued factor. Output must have capacity for floor((size - 1.0) / f) elements
 */
 void downsample(const float* __restrict__ in, size_t size, double f, float* __restrict__ out)
@@ -72,7 +77,7 @@ void downsample(const float* __restrict__ in, size_t size, double f, float* __re
         // minimum (inclusive) and maximum (inclusive)
         // input sample indices that must be read to compute output sample k
         const size_t imin = floor(start);
-        // NOTE: floor() is OK in imax calculation, 
+        // NOTE: floor() is OK in imax calculation,
         // because the input sample index imax covers the input x-coordinate range [imax, imax+1]
         // NOTE 2: when f divides size, for the last output sample we have end = N,
         // hence the need to enforce imax < N
