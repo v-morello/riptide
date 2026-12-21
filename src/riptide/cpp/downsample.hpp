@@ -3,8 +3,10 @@
 
 #include <cstddef> // size_t
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 
 namespace riptide {
 
@@ -25,6 +27,35 @@ size_t downsampled_size(size_t num_samples, double f)
     }
 
 /**
+ * Find the reduced fraction p/q closest to f, with q no greater than 1000.
+ *
+ * For each possible denominator, the closest numerator is round(f * q). The
+ * fraction with the smallest absolute error is returned as (p, q).
+ */
+std::pair<size_t, size_t> closest_rational_fraction(double f)
+    {
+    constexpr size_t max_denominator = 1000;
+    size_t best_p = static_cast<size_t>(round(f));
+    size_t best_q = 1;
+    double best_error = std::abs(f - static_cast<double>(best_p));
+
+    for (size_t q = 1; q <= max_denominator; ++q)
+        {
+        const size_t p = static_cast<size_t>(round(f * q));
+        const double error = std::abs(f - static_cast<double>(p) / q);
+        if (error < best_error)
+            {
+            const size_t divisor = std::gcd(p, q);
+            best_p = p / divisor;
+            best_q = q / divisor;
+            best_error = error;
+            }
+        }
+
+    return std::make_pair(best_p, best_q);
+    }
+
+/**
  * Estimate per-output-sample background noise variance and lag-1 covariance,
  * assuming unit variance in the input time series.
  *
@@ -35,22 +66,24 @@ size_t downsampled_size(size_t num_samples, double f)
  */
 std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double f)
     {
-    const double nearest_integer_factor = round(f);
     const size_t num_outputs = downsampled_size(num_samples, f);
-    const double phase_drift_per_output = std::abs(f - nearest_integer_factor);
-    const double total_phase_drift = num_outputs * phase_drift_per_output;
+    const auto [p, q] = closest_rational_fraction(f);
+    const double rational_factor = static_cast<double>(p) / q;
+    const double phase_drift = static_cast<double>(num_outputs) * q
+        * std::abs(f - rational_factor);
 
-    // When phases span more than one sample, use the continuum moments.
-    if (total_phase_drift > 1.0)
-        return std::make_tuple(f - 1.0 / 3.0, 1.0 / 6.0);
+    // Treat the factor as rational only while drift remains below a fraction
+    // of the rational phase spacing over the full output series.
+    constexpr double max_phase_drift = 0.2;
+    if (phase_drift < max_phase_drift)
+        {
+        const double q_squared = static_cast<double>(q) * q;
+        const double noisevar = f - 1.0 / 3.0 + 1.0 / (3.0 * q_squared);
+        const double noisecov1 = 1.0 / 6.0 - 1.0 / (6.0 * q_squared);
+        return std::make_tuple(noisevar, noisecov1);
+        }
 
-    // Near an integer, phases cover only [0, total_phase_drift]; retain the
-    // near-integer variance and average covariance over that partial sweep.
-    const double noisevar = nearest_integer_factor - total_phase_drift
-        + 2.0 / 3.0 * total_phase_drift * total_phase_drift;
-    const double noisecov1 = total_phase_drift / 2.0
-        - total_phase_drift * total_phase_drift / 3.0;
-    return std::make_tuple(noisevar, noisecov1);
+    return std::make_tuple(f - 1.0 / 3.0, 1.0 / 6.0);
     }
 
 
