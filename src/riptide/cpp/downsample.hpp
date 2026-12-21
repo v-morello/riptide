@@ -18,6 +18,14 @@ void check_downsampling_factor(size_t size, double f)
         throw std::invalid_argument("Downsampling factor must verify: 1 < f <= size");
     }
 
+void check_downsampled_noise_moments_inputs(size_t num_samples, double factor)
+    {
+    if (num_samples == 0)
+        throw std::invalid_argument("num_samples must be > 0");
+    if (!(factor >= 1.0 && factor <= num_samples))
+        throw std::invalid_argument("factor must satisfy 1 <= factor <= num_samples");
+    }
+
 /*
 Number of samples in a time series after it has been downsampled by a real-valued factor f
 */
@@ -66,6 +74,7 @@ std::pair<size_t, size_t> closest_rational_fraction(double f)
  */
 std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double f)
     {
+    check_downsampled_noise_moments_inputs(num_samples, f);
     const size_t num_outputs = downsampled_size(num_samples, f);
     const auto [p, q] = closest_rational_fraction(f);
     const double rational_factor = static_cast<double>(p) / q;
@@ -110,6 +119,7 @@ std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double 
  */
 std::tuple<double, double> downsampled_noise_moments_exact(size_t num_samples, double f)
     {
+    check_downsampled_noise_moments_inputs(num_samples, f);
     const size_t num_outputs = downsampled_size(num_samples, f);
 
     double phi = 0.0;

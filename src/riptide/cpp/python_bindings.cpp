@@ -151,31 +151,6 @@ py::array_t<float> downsample(py::array_t<float> arr_x, double f)
     return output;
 }
 
-std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double factor)
-{
-    if (num_samples == 0 || !(factor >= 1.0 && factor <= num_samples))
-    {
-        throw std::invalid_argument(
-            "num_samples must be > 0 and factor must satisfy 1 <= factor <= num_samples"
-        );
-    }
-
-    return riptide::downsampled_noise_moments(num_samples, factor);
-}
-
-std::tuple<double, double> downsampled_noise_moments_exact(size_t num_samples, double factor)
-{
-    if (num_samples == 0 || !(factor >= 1.0 && factor <= num_samples))
-    {
-        throw std::invalid_argument(
-            "num_samples must be > 0 and factor must satisfy 1 <= factor <= num_samples"
-        );
-    }
-
-    return riptide::downsampled_noise_moments_exact(num_samples, factor);
-}
-
-
 std::tuple< py::array_t<double>, py::array_t<uint32_t>, py::array_t<float> > periodogram(
     py::array_t<float> arr_data,
     double tsamp,
@@ -292,7 +267,7 @@ PYBIND11_MODULE(libcpp, m)
     );
 
     m.def(
-        "downsampled_noise_moments", &downsampled_noise_moments,
+        "downsampled_noise_moments", &riptide::downsampled_noise_moments,
         py::arg("num_samples"), py::arg("factor"),
         "Estimate per-output-sample background noise moments.\n"
         "\n"
@@ -311,7 +286,7 @@ PYBIND11_MODULE(libcpp, m)
     );
 
     m.def(
-        "downsampled_noise_moments_exact", &downsampled_noise_moments_exact,
+        "downsampled_noise_moments_exact", &riptide::downsampled_noise_moments_exact,
         py::arg("num_samples"), py::arg("factor"),
         "Calculate exact per-output-sample background noise moments.\n"
         "\n"
