@@ -54,6 +54,47 @@ std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double 
     }
 
 
+/**
+ * Calculate exact per-output-sample background noise variance and lag-1 covariance,
+ * assuming unit variance in the input time series.
+ *
+ * @param num_samples Number of samples in the input time series.
+ * @param f Downsampling factor.
+ * @return A tuple of per-output-sample variance and circular lag-1 covariance,
+ *         in units of input variance.
+ */
+std::tuple<double, double> downsampled_noise_moments_exact(size_t num_samples, double f)
+    {
+    const size_t num_outputs = downsampled_size(num_samples, f);
+
+    double phi = 0.0;
+    double noisevar_sum = 0.0;
+    double noisecov1_sum = 0.0;
+
+    for (size_t k = 0; k < num_outputs; ++k)
+        {
+        const double next_phi = phi + f;
+
+        // Weight of the left-edge partial sample; a full sample is counted in m
+        const double phi_fraction = phi - floor(phi);
+        const double w_first = phi_fraction == 0.0 ? 0.0 : 1.0 - phi_fraction;
+
+        // Weight of last sample within the summation window
+        const double w_last = next_phi - floor(next_phi);
+
+        // Number of additional full samples within the summation window
+        const size_t m = floor(next_phi) - ceil(phi);
+
+        noisevar_sum += w_first * w_first + m + w_last * w_last;
+        noisecov1_sum += w_last * (1.0 - w_last);
+        phi = next_phi;
+        }
+
+    return std::make_tuple(noisevar_sum / num_outputs, noisecov1_sum / num_outputs);
+    }
+
+
+
 /*
 Downsample input array by a real-valued factor. Output must have capacity for floor((size - 1.0) / f) elements
 */
