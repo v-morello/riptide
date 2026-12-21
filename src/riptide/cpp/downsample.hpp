@@ -72,8 +72,19 @@ std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double 
     const double phase_drift = static_cast<double>(num_outputs) * q
         * std::abs(f - rational_factor);
 
+    // Case of a perturbed integer factor; treat separately because the rational
+    // approximation is not accurate enough, especially for f = 1 + epsilon
+    if ((q == 1) && (std::abs(phase_drift) < 1.0))
+        {
+        return std::make_tuple(
+            f - phase_drift + 2.0 / 3.0 * phase_drift * phase_drift,
+            phase_drift / 2.0 - phase_drift * phase_drift / 3.0
+        );
+        }
+
     // Treat the factor as rational only while drift remains below a fraction
     // of the rational phase spacing over the full output series.
+    // max_phase_drift was empirically chosen to minimize the average error.
     constexpr double max_phase_drift = 0.2;
     if (phase_drift < max_phase_drift)
         {
@@ -83,6 +94,7 @@ std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double 
         return std::make_tuple(noisevar, noisecov1);
         }
 
+    // Fall back to the continuum approximation
     return std::make_tuple(f - 1.0 / 3.0, 1.0 / 6.0);
     }
 
