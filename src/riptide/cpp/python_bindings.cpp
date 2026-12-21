@@ -163,6 +163,18 @@ std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double 
     return riptide::downsampled_noise_moments(num_samples, factor);
 }
 
+std::tuple<double, double> downsampled_noise_moments_exact(size_t num_samples, double factor)
+{
+    if (num_samples == 0 || !(factor >= 1.0 && factor <= num_samples))
+    {
+        throw std::invalid_argument(
+            "num_samples must be > 0 and factor must satisfy 1 <= factor <= num_samples"
+        );
+    }
+
+    return riptide::downsampled_noise_moments_exact(num_samples, factor);
+}
+
 
 std::tuple< py::array_t<double>, py::array_t<uint32_t>, py::array_t<float> > periodogram(
     py::array_t<float> arr_data,
@@ -283,6 +295,25 @@ PYBIND11_MODULE(libcpp, m)
         "downsampled_noise_moments", &downsampled_noise_moments,
         py::arg("num_samples"), py::arg("factor"),
         "Estimate per-output-sample background noise moments.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "num_samples : int\n"
+        "    Number of samples in the input time series; must be positive.\n"
+        "factor : float\n"
+        "    Downsampling factor, from 1 through ``num_samples``, inclusive.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "noisevar, noisecov1 : float\n"
+        "    Per-output-sample variance and circular lag-1 covariance in units "
+        "of input variance, returned as a tuple."
+    );
+
+    m.def(
+        "downsampled_noise_moments_exact", &downsampled_noise_moments_exact,
+        py::arg("num_samples"), py::arg("factor"),
+        "Calculate exact per-output-sample background noise moments.\n"
         "\n"
         "Parameters\n"
         "----------\n"
