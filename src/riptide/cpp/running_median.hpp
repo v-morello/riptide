@@ -1,10 +1,11 @@
 #ifndef RUNNING_MEDIAN_HPP
 #define RUNNING_MEDIAN_HPP
 
-#include <cstring> // size_t
-#include <vector>
+#include <algorithm>
+#include <cstddef> // size_t
 #include <stdexcept>
-#include <cstdlib>
+#include <utility>
+#include <vector>
 
 
 namespace riptide {

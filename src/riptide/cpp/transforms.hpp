@@ -40,7 +40,7 @@ void transform(ConstBlock input, Block temp, Block out)
         }
     else if (m == 1)
         {
-        memcpy(out.data, input.data, p * sizeof(float));
+        std::memcpy(out.data, input.data, p * sizeof(float));
         return;
         }
 

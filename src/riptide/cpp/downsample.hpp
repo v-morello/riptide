@@ -1,6 +1,7 @@
 #ifndef DOWNSAMPLE_HPP
 #define DOWNSAMPLE_HPP
 
+#include <algorithm>
 #include <cstddef> // size_t
 #include <cmath>
 #include <numeric>
@@ -31,7 +32,7 @@ Number of samples in a time series after it has been downsampled by a real-value
 */
 size_t downsampled_size(size_t num_samples, double f)
     {
-    return floor(num_samples / f);
+    return std::floor(num_samples / f);
     }
 
 /**
@@ -43,13 +44,13 @@ size_t downsampled_size(size_t num_samples, double f)
 std::pair<size_t, size_t> closest_rational_fraction(double f)
     {
     constexpr size_t max_denominator = 1000;
-    size_t best_p = static_cast<size_t>(round(f));
+    size_t best_p = static_cast<size_t>(std::round(f));
     size_t best_q = 1;
     double best_error = std::abs(f - static_cast<double>(best_p));
 
     for (size_t q = 1; q <= max_denominator; ++q)
         {
-        const size_t p = static_cast<size_t>(round(f * q));
+        const size_t p = static_cast<size_t>(std::round(f * q));
         const double error = std::abs(f - static_cast<double>(p) / q);
         if (error < best_error)
             {
@@ -131,14 +132,14 @@ std::tuple<double, double> downsampled_noise_moments_exact(size_t num_samples, d
         const double next_phi = phi + f;
 
         // Weight of the left-edge partial sample; a full sample is counted in m
-        const double phi_fraction = phi - floor(phi);
+        const double phi_fraction = phi - std::floor(phi);
         const double w_first = phi_fraction == 0.0 ? 0.0 : 1.0 - phi_fraction;
 
         // Weight of last sample within the summation window
-        const double w_last = next_phi - floor(next_phi);
+        const double w_last = next_phi - std::floor(next_phi);
 
         // Number of additional full samples within the summation window
-        const size_t m = floor(next_phi) - ceil(phi);
+        const size_t m = std::floor(next_phi) - std::ceil(phi);
 
         noisevar_sum += w_first * w_first + m + w_last * w_last;
         noisecov1_sum += w_last * (1.0 - w_last);
@@ -172,12 +173,12 @@ void downsample(const float* __restrict__ in, size_t size, double f, float* __re
 
         // minimum (inclusive) and maximum (inclusive)
         // input sample indices that must be read to compute output sample k
-        const size_t imin = floor(start);
+        const size_t imin = std::floor(start);
         // NOTE: floor() is OK in imax calculation,
         // because the input sample index imax covers the input x-coordinate range [imax, imax+1]
         // NOTE 2: when f divides size, for the last output sample we have end = N,
         // hence the need to enforce imax < N
-        const size_t imax = std::min(floor(end), N - 1.0);
+        const size_t imax = std::min(std::floor(end), N - 1.0);
 
         // Weights to be applied to samples imin and imax
         // Other input samples are weighted by 1

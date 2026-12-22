@@ -1,7 +1,9 @@
 #ifndef KERNELS_HPP
 #define KERNELS_HPP
 
+#include <algorithm>
 #include <cstddef> // size_t
+#include <cstring>
 
 namespace riptide {
 
@@ -33,8 +35,8 @@ void rollback(const float* __restrict__ x, size_t size, size_t shift, float* __r
     {
     const size_t p = shift % size;
     const size_t q = size - p;
-    memcpy(out, x + p, q * sizeof(float));
-    memcpy(out + q, x, p * sizeof(float));
+    std::memcpy(out, x + p, q * sizeof(float));
+    std::memcpy(out + q, x, p * sizeof(float));
     }
 
 

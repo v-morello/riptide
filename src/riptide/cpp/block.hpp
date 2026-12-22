@@ -3,7 +3,6 @@
 
 #include <cstddef> // size_t
 #include <type_traits>
-#include "kernels.hpp"
 
 
 namespace riptide {

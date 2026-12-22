@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef> // size_t
+#include <stdexcept>
 
 #include "block.hpp"
 #include "kernels.hpp"
@@ -55,12 +57,12 @@ void snr1(const float* __restrict__ arr, size_t size, const size_t* widths, size
         const size_t w = widths[iw];
         // Height and baseline of a boxcar filter with width w bins
         // and zero mean and unit square sum
-        const float h = sqrt((size - w) / float(size * w)); // boxcar height = +h
+        const float h = std::sqrt((size - w) / float(size * w)); // boxcar height = +h
         const float b = w / float(size - w) * h; // boxcar baseline = -b
         const float dmax = diff_max(cpfsum + w, cpfsum, size);
         const double a1 = 1.0 - double(size) / (double(w) * (size - w));
         const double snr_variance = noisevar + 2.0 * noisecov1 * a1;
-        const float snr = ((h + b) * dmax - b * sum) / sqrt(snr_variance);
+        const float snr = ((h + b) * dmax - b * sum) / std::sqrt(snr_variance);
         out[iw] = snr;
         }
     }

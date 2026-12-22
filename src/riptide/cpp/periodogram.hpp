@@ -1,10 +1,14 @@
 #ifndef PERIODOGRAM_HPP
 #define PERIODOGRAM_HPP
 
+#include <algorithm>
 #include <cstddef> // size_t
 #include <cstdint>
 #include <cmath>
+#include <initializer_list>
 #include <memory>
+#include <stdexcept>
+#include <string>
 
 #include "downsample.hpp"
 #include "transforms.hpp"
@@ -53,7 +57,7 @@ of rows to evaluate is equal to ceilshift.
 */
 size_t ceilshift(size_t rows, size_t cols, double pmax)
     {
-    return ceil(cols * (rows - 1.0) * (1.0 - cols / pmax));
+    return std::ceil(cols * (rows - 1.0) * (1.0 - cols / pmax));
     }
 
 
@@ -78,13 +82,13 @@ size_t periodogram_length(
     double ds_geo = (bins_max + 1.0) / bins_min;
 
     // Number of required downsampling cycles
-    size_t num_downsamplings = ceil(log(period_max / period_min) / log(ds_geo));
+    size_t num_downsamplings = std::ceil(std::log(period_max / period_min) / std::log(ds_geo));
     size_t length = 0; // total number of period trials, to be calculated
 
     /* Downsampling loop */
     for (size_t ids = 0; ids < num_downsamplings; ++ids)
         {
-        const double f = ds_ini * pow(ds_geo, ids); // current downsampling factor
+        const double f = ds_ini * std::pow(ds_geo, ids); // current downsampling factor
         const double tau = f * tsamp; // current sampling time
         const double period_max_samples = period_max / tau;
         const size_t n = downsampled_size(size, f); // current number of input samples
@@ -138,7 +142,7 @@ void periodogram(
     double ds_geo = (bins_max + 1.0) / bins_min;
 
     // Number of required downsampling cycles
-    size_t num_downsamplings = ceil(log(period_max / period_min) / log(ds_geo));
+    size_t num_downsamplings = std::ceil(std::log(period_max / period_min) / std::log(ds_geo));
 
     // Allocate buffers
     const size_t bufsize = downsampled_size(size, ds_ini);
@@ -152,7 +156,7 @@ void periodogram(
     /* Downsampling loop */
     for (size_t ids = 0; ids < num_downsamplings; ++ids)
         {
-        const double f = ds_ini * pow(ds_geo, ids); // current downsampling factor
+        const double f = ds_ini * std::pow(ds_geo, ids); // current downsampling factor
         const double tau = f * tsamp; // current sampling time
         const double period_max_samples = period_max / tau;
         const size_t n = downsampled_size(size, f); // current number of input samples
