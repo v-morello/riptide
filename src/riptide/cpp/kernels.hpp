@@ -10,10 +10,7 @@ namespace riptide {
 /* Add x with y, and store the result in z */
 template <typename T>
 void add(
-    const T *__restrict__ x,
-    const T *__restrict__ y,
-    size_t size,
-    T *__restrict__ z
+    const T *__restrict__ x, const T *__restrict__ y, size_t size, T *__restrict__ z
 ) {
     std::transform(x, x + size, y, z, std::plus<T>());
 }
@@ -46,27 +43,26 @@ void rollback(
 ) {
     const size_t p = shift % size;
     const size_t q = size - p;
-    std::memcpy(out, x + p, q * sizeof(float));
-    std::memcpy(out + q, x, p * sizeof(float));
+    std::copy_n(x + p, q, out);
+    std::copy_n(x, p, out + q);
 }
 
 // out = x + a
 void add_scalar(
     const float *__restrict__ x, size_t size, const float a, float *__restrict__ out
 ) {
-    for (size_t i = 0; i < size; ++i)
-        out[i] = x[i] + a;
+    std::transform(x, x + size, out, [a](float xi) { return xi + a; });
 }
 
 // max(x[i] - y[i])
-float diff_max(const float *__restrict__ x, const float *__restrict__ y, size_t size) {
-    float dmax = x[0] - y[0];
-    for (size_t i = 1; i < size; ++i) {
-        const float d = x[i] - y[i];
-        if (d > dmax)
-            dmax = d;
+float diff_max(
+    const float *__restrict__ x, const float *__restrict__ y, std::size_t size
+) {
+    float result = x[0] - y[0];
+    for (std::size_t i = 1; i < size; ++i) {
+        result = std::max(result, x[i] - y[i]);
     }
-    return dmax;
+    return result;
 }
 
 /*
