@@ -19,7 +19,6 @@ SAFE_FAST_MATH_FLAGS = [
 ]
 
 # The main interface is through Pybind11Extension.
-# * You can add cxx_std=11/14/17, and then build_ext can be removed.
 # * You can set include_pybind11=false to add the include directory yourself,
 #   say from a submodule.
 #
@@ -30,6 +29,7 @@ ext_modules = [
     Pybind11Extension(
         "riptide.libcpp",
         sorted(["src/riptide/cpp/python_bindings.cpp"]),
+        cxx_std=17,
         extra_compile_args=["-O3", "-march=native"] + SAFE_FAST_MATH_FLAGS,
     ),
 ]

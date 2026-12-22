@@ -12,11 +12,11 @@ namespace riptide {
 
 void check_noise_moments(double noisevar, double noisecov1)
     {
-    if (!(std::isfinite(noisevar) && noisevar > 0.0))
-        throw std::invalid_argument("noisevar must be finite and > 0");
+    if (!(noisevar > 0.0))
+        throw std::invalid_argument("noisevar must be > 0");
 
-    if (!(std::isfinite(noisecov1) && noisecov1 >= 0.0))
-        throw std::invalid_argument("noisecov1 must be finite and >= 0");
+    if (!(noisecov1 >= 0.0))
+        throw std::invalid_argument("noisecov1 must be >= 0");
     }
 
 // Check that all trial widths are > 0 and < bins; throw std::invalid_argument if that is not the case

@@ -24,7 +24,7 @@ def test_boxcar_snr_errors():
     with raises(ValueError):
         boxcar_snr(data, [1, 2], noisevar=0.0)
 
-    # noisecov1 must be finite and >= 0
+    # noisecov1 must be >= 0
     with raises(ValueError):
         boxcar_snr(data, [1, 2], noisecov1=-1.0)
 
