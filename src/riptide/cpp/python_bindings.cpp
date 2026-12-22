@@ -68,17 +68,6 @@ py::array_t<float> fused_rollback_add(py::array_t<float> arr_x, py::array_t<floa
 }
 
 
-py::array_t<float> circular_prefix_sum(py::array_t<float> arr_x, size_t nsum)
-{
-    assert_c_contiguous(arr_x);
-    auto x = arr_x.unchecked<1>();
-    const size_t size = x.size();
-    auto arr_output = new_cstyle_array<float>({size});
-    riptide::circular_prefix_sum(x.data(0), size, nsum, arr_output.mutable_data(0));
-    return arr_output;
-}
-
-
 py::array_t<float> ffa2(py::array_t<float> arr_input)
 {
     assert_c_contiguous(arr_input);
@@ -198,21 +187,6 @@ py::array_t<float> running_median(py::array_t<float> arr_x, size_t width)
 
 PYBIND11_MODULE(libcpp, m)
 {
-    m.def(
-        "rollback", &rollback,
-        "Rotate input array backwards by shift elements. shift must be positive. In numpy that would be equivalent to out = roll(x, -shift)"
-    );
-
-    m.def(
-        "fused_rollback_add", &fused_rollback_add,
-        "Add x with y rolled backwards by shift elements, and store the result in z. shift must be positive. In numpy that would equivalent to: z = x + roll(y, -shift)"
-    );
-
-    m.def(
-        "circular_prefix_sum", &circular_prefix_sum,
-        "Compute the circular prefix sum of the input array over nsum elements"
-    );
-
     m.def(
         "ffa2", &ffa2,
         "FFA transform a 2D input array"
