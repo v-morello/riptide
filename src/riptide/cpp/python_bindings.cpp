@@ -1,21 +1,19 @@
-#include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
+#include <pybind11/pybind11.h>
 
 #include <algorithm>
-#include <stdexcept>
 #include <initializer_list>
+#include <stdexcept>
 
-#include "kernels.hpp"
 #include "block.hpp"
-#include "transforms.hpp"
-#include "snr.hpp"
 #include "downsample.hpp"
+#include "kernels.hpp"
 #include "periodogram.hpp"
 #include "running_median.hpp"
-
+#include "snr.hpp"
+#include "transforms.hpp"
 
 namespace py = pybind11;
-
 
 // Shorthand for allocating a new array to be returned as a numpy array to the
 // python caller. Also a sneaky workaround the fact that the constructor of
@@ -27,20 +25,14 @@ py::array_t<T> new_cstyle_array(std::initializer_list<size_t> shape) {
     return py::array_t<T, py::array::c_style>(shape);
 }
 
-
-template<typename T>
-void assert_c_contiguous(py::array_t<T> arr)
-{
+template <typename T> void assert_c_contiguous(py::array_t<T> arr) {
     const bool b = arr.flags() & py::detail::npy_api::NPY_ARRAY_C_CONTIGUOUS_;
-    if (!b)
-    {
+    if (!b) {
         throw std::invalid_argument("Input numpy array must be contiguous in memory");
     }
 }
 
-
-py::array_t<float> rollback(py::array_t<float> arr_x, size_t shift)
-{
+py::array_t<float> rollback(py::array_t<float> arr_x, size_t shift) {
     assert_c_contiguous(arr_x);
     auto x = arr_x.unchecked<1>();
     const size_t size = x.size();
@@ -49,11 +41,9 @@ py::array_t<float> rollback(py::array_t<float> arr_x, size_t shift)
     return arr_output;
 }
 
-
-py::array_t<float> fused_rollback_add(py::array_t<float> arr_x, py::array_t<float> arr_y, size_t shift)
-{
-    if (arr_x.size() != arr_y.size())
-    {
+py::array_t<float>
+fused_rollback_add(py::array_t<float> arr_x, py::array_t<float> arr_y, size_t shift) {
+    if (arr_x.size() != arr_y.size()) {
         throw std::invalid_argument("Arrays must have the same number of elements");
     }
     assert_c_contiguous(arr_x);
@@ -63,13 +53,13 @@ py::array_t<float> fused_rollback_add(py::array_t<float> arr_x, py::array_t<floa
     auto y = arr_y.unchecked<1>();
     const size_t size = x.size();
     auto arr_output = new_cstyle_array<float>({size});
-    riptide::fused_rollback_add(x.data(0), y.data(0), size, shift, arr_output.mutable_data(0));
+    riptide::fused_rollback_add(
+        x.data(0), y.data(0), size, shift, arr_output.mutable_data(0)
+    );
     return arr_output;
 }
 
-
-py::array_t<float> ffa2(py::array_t<float> arr_input)
-{
+py::array_t<float> ffa2(py::array_t<float> arr_input) {
     assert_c_contiguous(arr_input);
     auto input = arr_input.unchecked<2>();
     const size_t rows = input.shape(0);
@@ -78,12 +68,18 @@ py::array_t<float> ffa2(py::array_t<float> arr_input)
     std::unique_ptr<float[]> temp(new float[rows * cols]);
     auto output = new_cstyle_array<float>({rows, cols});
 
-    riptide::transform(input.data(0, 0), rows, cols, temp.get(), output.mutable_data(0, 0));
+    riptide::transform(
+        input.data(0, 0), rows, cols, temp.get(), output.mutable_data(0, 0)
+    );
     return output;
 }
 
-py::array_t<float> snr1(py::array_t<float> arr_x, py::array_t<size_t> arr_widths, double noisevar, double noisecov1)
-{
+py::array_t<float> snr1(
+    py::array_t<float> arr_x,
+    py::array_t<size_t> arr_widths,
+    double noisevar,
+    double noisecov1
+) {
     assert_c_contiguous(arr_x);
     assert_c_contiguous(arr_widths);
     auto x = arr_x.unchecked<1>();
@@ -97,13 +93,24 @@ py::array_t<float> snr1(py::array_t<float> arr_x, py::array_t<size_t> arr_widths
 
     auto arr_output = new_cstyle_array<float>({num_widths});
 
-    riptide::snr1(x.data(0), size, widths.data(0), num_widths, noisevar, noisecov1, arr_output.mutable_data(0));
+    riptide::snr1(
+        x.data(0),
+        size,
+        widths.data(0),
+        num_widths,
+        noisevar,
+        noisecov1,
+        arr_output.mutable_data(0)
+    );
     return arr_output;
 }
 
-
-py::array_t<float> snr2(py::array_t<float> arr_x, py::array_t<size_t> arr_widths, double noisevar, double noisecov1)
-{
+py::array_t<float> snr2(
+    py::array_t<float> arr_x,
+    py::array_t<size_t> arr_widths,
+    double noisevar,
+    double noisecov1
+) {
     assert_c_contiguous(arr_x);
     assert_c_contiguous(arr_widths);
     auto x = arr_x.unchecked<2>();
@@ -119,13 +126,18 @@ py::array_t<float> snr2(py::array_t<float> arr_x, py::array_t<size_t> arr_widths
     auto arr_output = new_cstyle_array<float>({rows, num_widths});
     auto block = riptide::ConstBlock(x.data(0, 0), rows, cols);
 
-    riptide::snr2(block, widths.data(0), num_widths, noisevar, noisecov1, arr_output.mutable_data(0, 0));
+    riptide::snr2(
+        block,
+        widths.data(0),
+        num_widths,
+        noisevar,
+        noisecov1,
+        arr_output.mutable_data(0, 0)
+    );
     return arr_output;
 }
 
-
-py::array_t<float> downsample(py::array_t<float> arr_x, double f)
-{
+py::array_t<float> downsample(py::array_t<float> arr_x, double f) {
     assert_c_contiguous(arr_x);
     auto x = arr_x.unchecked<1>();
     const size_t size = x.size();
@@ -140,15 +152,15 @@ py::array_t<float> downsample(py::array_t<float> arr_x, double f)
     return output;
 }
 
-std::tuple< py::array_t<double>, py::array_t<uint32_t>, py::array_t<float> > periodogram(
+std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> periodogram(
     py::array_t<float> arr_data,
     double tsamp,
     py::array_t<size_t> arr_widths,
     double period_min,
     double period_max,
     size_t bins_min,
-    size_t bins_max)
-{
+    size_t bins_max
+) {
     assert_c_contiguous(arr_data);
     assert_c_contiguous(arr_widths);
     auto data = arr_data.unchecked<1>();
@@ -156,24 +168,33 @@ std::tuple< py::array_t<double>, py::array_t<uint32_t>, py::array_t<float> > per
     auto widths = arr_widths.unchecked<1>();
     size_t num_widths = widths.size();
 
-    size_t length = riptide::periodogram_length(size, tsamp, period_min, period_max, bins_min, bins_max);
+    size_t length = riptide::periodogram_length(
+        size, tsamp, period_min, period_max, bins_min, bins_max
+    );
 
     auto periods = new_cstyle_array<double>({length});
     auto foldbins = new_cstyle_array<uint32_t>({length});
     auto snrs = new_cstyle_array<float>({length, num_widths});
 
     riptide::periodogram(
-        data.data(0), size, tsamp, widths.data(0), num_widths,
-        period_min, period_max, bins_min, bins_max,
-        periods.mutable_data(0), foldbins.mutable_data(0), snrs.mutable_data(0)
-        );
+        data.data(0),
+        size,
+        tsamp,
+        widths.data(0),
+        num_widths,
+        period_min,
+        period_max,
+        bins_min,
+        bins_max,
+        periods.mutable_data(0),
+        foldbins.mutable_data(0),
+        snrs.mutable_data(0)
+    );
 
     return std::make_tuple(periods, foldbins, snrs);
 }
 
-
-py::array_t<float> running_median(py::array_t<float> arr_x, size_t width)
-{
+py::array_t<float> running_median(py::array_t<float> arr_x, size_t width) {
     assert_c_contiguous(arr_x);
     auto x = arr_x.unchecked<1>();
     const size_t size = x.size();
@@ -184,16 +205,16 @@ py::array_t<float> running_median(py::array_t<float> arr_x, size_t width)
     return output;
 }
 
-
-PYBIND11_MODULE(libcpp, m)
-{
-    m.def(
-        "ffa2", &ffa2,
-        "FFA transform a 2D input array"
-    );
+PYBIND11_MODULE(libcpp, m) {
+    m.def("ffa2", &ffa2, "FFA transform a 2D input array");
 
     m.def(
-        "snr1", &snr1, py::arg("data"), py::arg("widths"), py::arg("noisevar") = 1.0, py::arg("noisecov1") = 0.0,
+        "snr1",
+        &snr1,
+        py::arg("data"),
+        py::arg("widths"),
+        py::arg("noisevar") = 1.0,
+        py::arg("noisecov1") = 0.0,
         "Compute the S/N of one pulse profile for each trial width.\n"
         "\n"
         "Parameters\n"
@@ -214,7 +235,12 @@ PYBIND11_MODULE(libcpp, m)
     );
 
     m.def(
-        "snr2", &snr2, py::arg("data"), py::arg("widths"), py::arg("noisevar") = 1.0, py::arg("noisecov1") = 0.0,
+        "snr2",
+        &snr2,
+        py::arg("data"),
+        py::arg("widths"),
+        py::arg("noisevar") = 1.0,
+        py::arg("noisecov1") = 0.0,
         "Compute S/N values for multiple pulse profiles and trial widths.\n"
         "\n"
         "Parameters\n"
@@ -236,13 +262,18 @@ PYBIND11_MODULE(libcpp, m)
     );
 
     m.def(
-        "downsample", &downsample, py::arg("data"), py::arg("factor"),
+        "downsample",
+        &downsample,
+        py::arg("data"),
+        py::arg("factor"),
         "Downsample data by a real-valued factor"
     );
 
     m.def(
-        "downsampled_noise_moments", &riptide::downsampled_noise_moments,
-        py::arg("num_samples"), py::arg("factor"),
+        "downsampled_noise_moments",
+        &riptide::downsampled_noise_moments,
+        py::arg("num_samples"),
+        py::arg("factor"),
         "Estimate per-output-sample background noise moments.\n"
         "\n"
         "Parameters\n"
@@ -260,8 +291,10 @@ PYBIND11_MODULE(libcpp, m)
     );
 
     m.def(
-        "downsampled_noise_moments_exact", &riptide::downsampled_noise_moments_exact,
-        py::arg("num_samples"), py::arg("factor"),
+        "downsampled_noise_moments_exact",
+        &riptide::downsampled_noise_moments_exact,
+        py::arg("num_samples"),
+        py::arg("factor"),
         "Calculate exact per-output-sample background noise moments.\n"
         "\n"
         "Parameters\n"
@@ -279,16 +312,30 @@ PYBIND11_MODULE(libcpp, m)
     );
 
     m.def(
-        "periodogram", &periodogram,
-        py::arg("data"), py::arg("tsamp"), py::arg("widths"), py::arg("period_min"), py::arg("period_max"), py::arg("bins_min"), py::arg("bins_max"),
-        "Compute the periodogram of a time series. Returns a 3-tuple of arrays: trial periods, number of phase bins, S/N"
+        "periodogram",
+        &periodogram,
+        py::arg("data"),
+        py::arg("tsamp"),
+        py::arg("widths"),
+        py::arg("period_min"),
+        py::arg("period_max"),
+        py::arg("bins_min"),
+        py::arg("bins_max"),
+        "Compute the periodogram of a time series. Returns a 3-tuple of "
+        "arrays: trial periods, number of phase bins, S/N"
     );
 
     m.def(
-        "running_median", &running_median, py::arg("data"), py::arg("width"),
-        "Calculate the running median of a 1D array with a median window of 'width' elements.\n"
-        "The data must be contiguous in memory, and width must be an odd number smaller than the input length.\n"
-        "Throws std::invalid argument if any of the above conditions are not met."
+        "running_median",
+        &running_median,
+        py::arg("data"),
+        py::arg("width"),
+        "Calculate the running median of a 1D array with a median window of "
+        "'width' elements.\n"
+        "The data must be contiguous in memory, and width must be an odd "
+        "number smaller than the input length.\n"
+        "Throws std::invalid argument if any of the above conditions are not "
+        "met."
     );
 
 } // PYBIND11_MODULE
