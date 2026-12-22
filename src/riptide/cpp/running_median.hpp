@@ -32,7 +32,7 @@ size_t partition(T *__restrict__ data, size_t start, size_t end, size_t ipiv) {
 
 // Find the n-th element in data between indices start and end (inclusive)
 template <typename T>
-float nth_element(T *__restrict__ data, size_t start, size_t end, size_t n) {
+T nth_element(T *__restrict__ data, size_t start, size_t end, size_t n) {
     if (start == end)
         return data[start];
 
@@ -71,7 +71,7 @@ template <typename T> class RunningMedian {
     RunningMedian(size_t width)
         : width(width), ring(width), writepos(0), buffer(width) {}
 
-    float push(float val) {
+    T push(T val) {
         // insert new value into ring buffer
         ringbuf_push(val);
 
