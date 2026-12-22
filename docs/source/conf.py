@@ -36,6 +36,7 @@ extensions = [
     "myst_parser",
 ]
 myst_enable_extensions = ["dollarmath"]
+suppress_warnings = ["autosectionlabel.changelog"]
 
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]

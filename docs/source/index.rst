@@ -48,6 +48,13 @@ __ https://arxiv.org/abs/2004.03701
 
    math/snr-normalisation
 
+.. toctree::
+   :maxdepth: 2
+   :caption: Development
+
+   changelog
+
+
 Indices and tables
 ------------------
 
