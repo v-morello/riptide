@@ -185,7 +185,7 @@ def ffaprd(N, p, dt=1.0):
     return 1.0 / ffafreq(N, p, dt=dt)
 
 
-def boxcar_snr(data, widths, stdnoise=1.0):
+def boxcar_snr(data, widths, *, noisevar=1.0, noisecov1=0.0):
     """
     Compute S/N ratios for pulse profiles and boxcar width trials.
 
@@ -197,8 +197,12 @@ def boxcar_snr(data, widths, stdnoise=1.0):
     widths : ndarray
         One-dimensional array of trial pulse widths, expressed in number of
         phase bins.
-    stdnoise : float
-        Standard deviation of the background noise in all profiles.
+    noisevar : float, optional
+        Variance of each bin in the input folded profiles (default: 1.0).
+    noisecov1 : float, optional
+        Circular covariance between adjacent bins in the input folded
+        profiles (default: 0.0). Both moments must describe the profiles
+        passed as ``data``, after any downsampling and folding.
 
     Returns
     -------
@@ -206,9 +210,6 @@ def boxcar_snr(data, widths, stdnoise=1.0):
         Output with the same shape as data, with an additional axis
         which represents trial pulse width index.
     """
-    if not stdnoise > 0.0:
-        raise ValueError("stdnoise must be strictly positive")
-
     widths = np.asarray(widths, dtype=np.uint64)
 
     # Number of bins is the length of the last axis
@@ -216,7 +217,7 @@ def boxcar_snr(data, widths, stdnoise=1.0):
 
     # Input to C++ function must be 2D
     cppinput = data.reshape(-1, b).astype(np.float32)
-    snr = libcpp.snr2(cppinput, widths, stdnoise**2, 0.0)
+    snr = libcpp.snr2(cppinput, widths, noisevar, noisecov1)
     shape = list(data.shape[:-1]) + [widths.size]
     return snr.reshape(shape)
 
