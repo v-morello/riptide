@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.3.0 - 2026-12-22
+
+### Fixed
+
+- Corrected S/N normalization for non-integer downsampling by accounting for the lag-1 noise covariance. Thanks to Scott Ransom and his trusty Claude for [finding the original issue](https://github.com/v-morello/riptide/issues/14).
+
+### Added
+
+- Extensive documentation of all mathematical derivations related to the above.
+
+### Changed
+
+- `boxcar_snr()` now takes the noise variance and lag-1 covariance instead of a single noise standard deviation.
+
+### Removed
+
+- **Dropped support for Python 3.10 and below.** Python 3.11+ is now required.
+
 ## 0.2.7 - 2026-09-20
 
 Internal refactoring and improvements: Fix documentation, add CI stages to check source distribution build, add linting with `ruff` and make a general code cleanup pass.
