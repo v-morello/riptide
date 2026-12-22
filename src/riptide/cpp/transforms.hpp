@@ -1,51 +1,60 @@
 #ifndef TRANSFORMS_HPP
 #define TRANSFORMS_HPP
 
+#include <algorithm>
 #include <cstddef> // size_t
-#include <cstring> // memcpy()
 
-#include "block.hpp"
 #include "kernels.hpp"
 
 namespace riptide {
 
-void merge(ConstBlock thead, ConstBlock ttail, Block out) {
-    const size_t m = out.rows;
-    const size_t p = out.cols;
-    const float kh = (thead.rows - 1.0f) / (m - 1.0f);
-    const float kt = (ttail.rows - 1.0f) / (m - 1.0f);
+template <typename T>
+void merge(
+    const T *thead,
+    size_t thead_rows,
+    const T *ttail,
+    size_t ttail_rows,
+    size_t rows,
+    size_t cols,
+    T *out
+) {
+    const float kh = (thead_rows - 1.0f) / (rows - 1.0f);
+    const float kt = (ttail_rows - 1.0f) / (rows - 1.0f);
 
-    for (size_t s = 0; s < m; ++s) {
+    for (size_t s = 0; s < rows; ++s) {
         const size_t h = kh * s + 0.5f;
         const size_t t = kt * s + 0.5f;
         const size_t b = s - (h + t);
-        fused_rollback_add(thead.rowptr(h), ttail.rowptr(t), p, h + b, out.rowptr(s));
+        fused_rollback_add(
+            thead + h * cols, ttail + t * cols, cols, h + b, out + s * cols
+        );
     }
 }
 
-void transform(ConstBlock input, Block temp, Block out) {
-    const size_t m = input.rows;
-    const size_t p = input.cols;
-
-    if (m == 2) {
-        add(input.rowptr(0), input.rowptr(1), p, out.rowptr(0));
-        fused_rollback_add(input.rowptr(0), input.rowptr(1), p, 1, out.rowptr(1));
+/**
+ * Transform a contiguous row-major matrix using caller-provided buffers.
+ * input, temp, and out each hold rows * cols elements and must not overlap.
+ */
+template <typename T>
+void transform(const T *input, size_t rows, size_t cols, T *temp, T *out) {
+    if (rows == 2) {
+        add(input, input + cols, cols, out);
+        fused_rollback_add(input, input + cols, cols, 1, out + cols);
         return;
-    } else if (m == 1) {
-        std::memcpy(out.data, input.data, p * sizeof(float));
+    } else if (rows == 1) {
+        std::copy_n(input, cols, out);
         return;
     }
 
-    transform(input.head(), out.head(), temp.head());
-    transform(input.tail(), out.tail(), temp.tail());
-    merge(temp.head().as_const(), temp.tail().as_const(), out);
-}
+    const size_t head_rows = rows >> 1;
+    const size_t tail_rows = rows - head_rows;
+    const size_t tail_offset = head_rows * cols;
 
-Block transform(const float *input, size_t rows, size_t cols, float *temp, float *out) {
+    transform(input, head_rows, cols, out, temp);
     transform(
-        ConstBlock(input, rows, cols), Block(temp, rows, cols), Block(out, rows, cols)
+        input + tail_offset, tail_rows, cols, out + tail_offset, temp + tail_offset
     );
-    return Block(out, rows, cols);
+    merge(temp, head_rows, temp + tail_offset, tail_rows, rows, cols, out);
 }
 
 } // namespace riptide

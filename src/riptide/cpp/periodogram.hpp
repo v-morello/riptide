@@ -10,7 +10,6 @@
 #include <stdexcept>
 #include <string>
 
-#include "block.hpp"
 #include "downsample.hpp"
 #include "snr.hpp"
 #include "transforms.hpp"
@@ -188,9 +187,10 @@ void periodogram(
 
             transform(input, rows, bins, ffabuf, ffaout);
 
-            auto block = ConstBlock(ffaout, rows_eval, bins);
             snr2(
-                block,
+                ffaout,
+                rows_eval,
+                bins,
                 widths,
                 num_widths,
                 rows * data_noisevar,

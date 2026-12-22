@@ -6,7 +6,6 @@
 #include <cstddef> // size_t
 #include <stdexcept>
 
-#include "block.hpp"
 #include "kernels.hpp"
 
 namespace riptide {
@@ -72,24 +71,28 @@ void snr1(
 /**
  * Compute S/N values for multiple pulse profiles and trial widths.
  *
- * @param block Input profiles, with one profile per row.
+ * @param input Input profiles, with one profile per row.
+ * @param rows Number of profiles.
+ * @param cols Number of bins per profile.
  * @param widths Trial widths; each must be greater than 0 and less than
- *               `block.cols`.
+ *               `cols`.
  * @param num_widths Number of trial widths.
  * @param noisevar Variance of each folded-profile bin.
  * @param noisecov1 Circular covariance between adjacent folded-profile bins.
- * @param out Output buffer with capacity for `block.rows * num_widths` values.
+ * @param out Output buffer with capacity for `rows * num_widths` values.
  */
 void snr2(
-    ConstBlock block,
+    const float *__restrict__ input,
+    size_t rows,
+    size_t cols,
     const size_t *widths,
     size_t num_widths,
     double noisevar,
     double noisecov1,
     float *__restrict__ out
 ) {
-    for (size_t i = 0; i < block.rows; ++i) {
-        snr1(block.rowptr(i), block.cols, widths, num_widths, noisevar, noisecov1, out);
+    for (size_t i = 0; i < rows; ++i) {
+        snr1(input + i * cols, cols, widths, num_widths, noisevar, noisecov1, out);
         out += num_widths;
     }
 }

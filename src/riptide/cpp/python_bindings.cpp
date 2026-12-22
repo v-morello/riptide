@@ -5,7 +5,6 @@
 #include <initializer_list>
 #include <stdexcept>
 
-#include "block.hpp"
 #include "downsample.hpp"
 #include "kernels.hpp"
 #include "periodogram.hpp"
@@ -124,10 +123,11 @@ py::array_t<float> snr2(
     riptide::check_trial_widths(widths.data(0), num_widths, cols);
 
     auto arr_output = new_cstyle_array<float>({rows, num_widths});
-    auto block = riptide::ConstBlock(x.data(0, 0), rows, cols);
 
     riptide::snr2(
-        block,
+        x.data(0, 0),
+        rows,
+        cols,
         widths.data(0),
         num_widths,
         noisevar,
