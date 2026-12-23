@@ -169,6 +169,8 @@ void periodogram(
             input = input_mem.get();
         }
 
+        const auto [data_noisevar, data_noisecov1] = downsampled_noise_moments(size, f);
+
         // Min and max number of bins with which to FFA transform in order to
         // cover all trial periods between period_min and period_max.
         // NOTE: bstop is INclusive
@@ -180,8 +182,6 @@ void periodogram(
         /* FFA transform loop */
         for (size_t bins = bstart; bins <= bstop; ++bins) {
             const size_t rows = n / bins;
-            const auto [data_noisevar, data_noisecov1] =
-                downsampled_noise_moments(size, f);
             const double period_ceil = std::min(period_max_samples, bins + 1.0);
             const size_t rows_eval = std::min(rows, ceilshift(rows, bins, period_ceil));
 
