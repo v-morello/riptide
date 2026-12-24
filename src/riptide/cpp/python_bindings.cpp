@@ -141,26 +141,26 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
     size_t num_widths = widths.size();
 
     const riptide::PeriodogramPlan plan(riptide::PeriodogramConfig{
-        size, tsamp, period_min, period_max, bins_min, bins_max
+        size, tsamp, period_min, period_max, bins_min, bins_max, num_widths
     });
     const size_t length = plan.total_periods();
-    if (num_widths != 0 && length > std::numeric_limits<size_t>::max() / num_widths)
-        throw std::overflow_error("periodogram S/N output size exceeds size_t");
 
     auto periods = new_cstyle_array<double>({length});
     auto foldbins = new_cstyle_array<uint32_t>({length});
     auto snrs = new_cstyle_array<float>({length, num_widths});
 
-    riptide::periodogram(
+    riptide::PeriodogramArraysView arrays{
         data.data(0),
         widths.data(0),
-        num_widths,
-        plan,
         periods.mutable_data(0),
         foldbins.mutable_data(0),
-        snrs.mutable_data(0),
-        num_threads
-    );
+        snrs.mutable_data(0)
+    };
+
+    {
+        py::gil_scoped_release release;
+        riptide::periodogram(arrays, plan, num_threads);
+    }
 
     return std::make_tuple(periods, foldbins, snrs);
 }

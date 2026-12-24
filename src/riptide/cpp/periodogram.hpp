@@ -82,6 +82,7 @@ struct PeriodogramConfig {
     double period_max; ///< Upper search-period bound in seconds.
     size_t bins_min;   ///< Minimum number of fold bins.
     size_t bins_max;   ///< Maximum number of fold bins.
+    size_t num_widths; ///< Number of trial pulse widths.
 };
 
 /**
@@ -121,6 +122,8 @@ struct TransformSpec {
 
 /**
  * Downsampling configuration and transform schedule for one search octave.
+ * An octave corresponds to one downsampling stage of the input time series
+ * (technically, it should be called a pseudo-octave)
  */
 struct OctaveSpec {
     double factor; ///< Downsampling factor applied to the input time series.
@@ -217,6 +220,18 @@ class PeriodogramPlan {
 };
 
 /**
+ * Views of the input and output arrays for the periodogram computation.
+ * Array sizes are stored in PeriodogramPlan.
+*/
+struct PeriodogramArraysView {
+    const float* data;    ///< Pointer to the input time-series data.
+    const size_t* widths; ///< Array of trial pulse widths.
+    double* periods;      ///< Output array for trial periods.
+    uint32_t* foldbins;   ///< Output array for fold bins.
+    float* snr;           ///< Output array for signal-to-noise ratios.
+};
+
+/**
  * Scratch buffers owned by one periodogram worker.
  */
 struct PeriodogramWorkspace {
@@ -251,13 +266,8 @@ struct PeriodogramWorkspace {
  *                    octaves; must be positive.
  */
 void periodogram(
-    const float *__restrict__ data,
-    const size_t *__restrict__ widths,
-    size_t num_widths,
+    PeriodogramArraysView arrays,
     const PeriodogramPlan &plan,
-    double *__restrict__ periods,
-    uint32_t *__restrict__ foldbins,
-    float *__restrict__ snr,
     size_t num_threads
 ) {
     if (num_threads == 0)
@@ -276,18 +286,20 @@ void periodogram(
     auto worker = [&]() {
         try {
             PeriodogramWorkspace workspace(plan.max_samples());
+            const size_t num_widths = plan.config().num_widths;
+
             while (!stop.load()) {
                 const size_t octave_index = next_octave.fetch_add(1);
                 if (octave_index >= octaves.size())
                     return;
 
                 const auto &octave = octaves[octave_index];
-                const float *input = data;
+                const float *input = arrays.data;
                 // downsample() requires f > 1, but we still allow searching
                 // the data at their original resolution.
                 if (octave.factor != 1.0) {
                     downsample(
-                        data,
+                        arrays.data,
                         plan.config().size,
                         octave.factor,
                         workspace.downsample.get()
@@ -304,15 +316,13 @@ void periodogram(
                         workspace.transform_output.get()
                     );
 
-                    float *transform_snr = snr;
-                    if (num_widths != 0 && tspec.output_offset != 0)
-                        transform_snr += tspec.output_offset * num_widths;
+                    float *transform_snr = arrays.snr + tspec.output_offset * num_widths;
 
                     snr2(
                         workspace.transform_output.get(),
                         tspec.rows_eval,
                         tspec.bins,
-                        widths,
+                        arrays.widths,
                         num_widths,
                         tspec.rows * octave.noisevar,
                         tspec.rows * octave.noisecov1,
@@ -321,10 +331,10 @@ void periodogram(
 
                     for (size_t s = 0; s < tspec.rows_eval; ++s) {
                         const size_t output_index = tspec.output_offset + s;
-                        periods[output_index] =
+                        arrays.periods[output_index] =
                             octave.tau *
                             trial_period_samples(tspec.rows, tspec.bins, s);
-                        foldbins[output_index] = tspec.bins;
+                        arrays.foldbins[output_index] = tspec.bins;
                     }
                 }
             }
