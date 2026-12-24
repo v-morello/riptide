@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <limits>
 #include <stdexcept>
 
 #include "downsample.hpp"
@@ -137,9 +138,12 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
     auto widths = arr_widths.unchecked<1>();
     size_t num_widths = widths.size();
 
-    size_t length = riptide::periodogram_length(
+    const riptide::PeriodogramPlan plan(riptide::PeriodogramConfig{
         size, tsamp, period_min, period_max, bins_min, bins_max
-    );
+    });
+    const size_t length = plan.total_periods();
+    if (num_widths != 0 && length > std::numeric_limits<size_t>::max() / num_widths)
+        throw std::overflow_error("periodogram S/N output size exceeds size_t");
 
     auto periods = new_cstyle_array<double>({length});
     auto foldbins = new_cstyle_array<uint32_t>({length});
@@ -147,14 +151,9 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
 
     riptide::periodogram(
         data.data(0),
-        size,
-        tsamp,
         widths.data(0),
         num_widths,
-        period_min,
-        period_max,
-        bins_min,
-        bins_max,
+        plan,
         periods.mutable_data(0),
         foldbins.mutable_data(0),
         snrs.mutable_data(0)

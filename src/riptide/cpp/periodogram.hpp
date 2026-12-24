@@ -9,6 +9,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "downsample.hpp"
 #include "snr.hpp"
@@ -16,196 +18,271 @@
 
 namespace riptide {
 
-void periodogram_check_arg(bool condition, std::string const &errmsg) {
+/**
+ * Throw `std::invalid_argument` when a periodogram argument check fails.
+ *
+ * @param condition Condition that must be true.
+ * @param errmsg Message included in the exception when `condition` is false.
+ */
+void check_arg(bool condition, std::string const &errmsg) {
     if (!(condition))
         throw std::invalid_argument(errmsg);
 }
 
-void periodogram_check_arguments(
-    size_t size,
-    double tsamp,
-    double period_min,
-    double period_max,
-    size_t bins_min,
-    size_t bins_max
-) {
-    periodogram_check_arg(tsamp > 0, "tsamp must be > 0");
-    periodogram_check_arg(period_min > 0, "period_min must be > 0");
-    periodogram_check_arg(period_max > period_min, "period_max must be > period_min");
-    periodogram_check_arg(bins_min > 1, "bins_min must be > 1");
-    periodogram_check_arg(bins_max >= bins_min, "bins_max must be >= bins_min");
-    periodogram_check_arg(
-        period_min >= tsamp * bins_min, "Must have: period_min >= tsamp * bins_min "
+/**
+ * Return the trial period for a transform shift / FFA row index,
+ * in sampling intervals.
+ *
+ * @param rows Number of rows in the FFA transform; must be positive.
+ * @param cols Number of columns (fold bins) in the FFA transform.
+ * @param shift Transform row shift; must be less than `rows`.
+ * @return Trial period in sampling intervals.
+ */
+double trial_period_samples(size_t rows, size_t cols, size_t shift) {
+    if ((rows == 0) || (cols == 0))
+        throw std::invalid_argument("rows and cols must be > 0");
+    if (rows == 1)
+        return static_cast<double>(cols);
+
+    shift = std::clamp(shift, size_t{0}, rows - 1);
+    const double bins = static_cast<double>(cols);
+    return bins * bins / (bins - shift / (rows - 1.0));
+}
+
+/**
+ * Return the number of leading FFA rows whose trial period is
+ * strictly less than `pmax`.
+ *
+ * @param rows Number of rows in the FFA transform.
+ * @param cols Number of columns (fold bins) in the FFA transform.
+ * @param pmax Trial-period limit in sampling intervals.
+ * @return Number of leading rows to evaluate.
+ */
+size_t usable_ffa_rows(size_t rows, size_t cols, double pmax) {
+    if (rows == 0)
+        return 0;
+    if (rows == 1)
+        return cols < pmax ? 1 : 0;
+
+    const double x = cols * (rows - 1.0) * (1.0 - cols / pmax);
+    return std::clamp(std::ceil(x), 0.0, static_cast<double>(rows));
+}
+
+/**
+ * Search parameters used to construct a periodogram execution plan.
+ */
+struct PeriodogramConfig {
+    size_t size;       ///< Number of input time-series samples.
+    double tsamp;      ///< Sampling interval in seconds.
+    double period_min; ///< Lower search-period bound in seconds.
+    double period_max; ///< Upper search-period bound in seconds.
+    size_t bins_min;   ///< Minimum number of fold bins.
+    size_t bins_max;   ///< Maximum number of fold bins.
+};
+
+/**
+ * Validate the sampling interval, search period range, and fold-bin limits.
+ *
+ * @param config Search dimensions and period/fold-bin limits.
+ * @throws std::invalid_argument If a required configuration constraint is
+ *                               violated.
+ */
+void validate_periodogram_config(PeriodogramConfig const &config) {
+    check_arg(config.tsamp > 0, "tsamp must be > 0");
+    check_arg(config.period_min > 0, "period_min must be > 0");
+    check_arg(
+        config.period_max > config.period_min, "period_max must be > period_min"
+    );
+    check_arg(config.bins_min > 1, "bins_min must be > 1");
+    check_arg(
+        config.bins_max >= config.bins_min, "bins_max must be >= bins_min"
+    );
+    check_arg(
+        config.period_min >= config.tsamp * config.bins_min,
+        "Must have: period_min >= tsamp * bins_min "
     );
     // NOTE: we don't check period_max, the search will automatically stop when
     // the maximum allowable trial period is reached
 }
 
-/*
-Returns the first shift in an FFA transform that corresponds to a trial period
-equal to, or greater than pmax. pmax must be expressed in units of the
-sampling interval.
+/**
+ * Description of one FFA transform and the rows it contributes to the output.
+ */
+struct TransformSpec {
+    size_t bins;          ///< Number of fold bins used by the transform.
+    size_t rows;          ///< Number of rows in the full FFA transform.
+    size_t rows_eval;     ///< Number of leading rows evaluated and written.
+    size_t output_offset; ///< First output row reserved for this transform.
+};
 
-This function is useful to calculate how many rows of an FFA transform should
-be evaluated for S/N, since often we wish to only consider the rows that
-correspond to period trials smaller than p + 1. The index of the last row
-to evaluate is equal to ceilshift - 1, or equivalently, the total number
-of rows to evaluate is equal to ceilshift.
-*/
-size_t ceilshift(size_t rows, size_t cols, double pmax) {
-    return std::ceil(cols * (rows - 1.0) * (1.0 - cols / pmax));
-}
+/**
+ * Downsampling configuration and transform schedule for one search octave.
+ */
+struct OctaveSpec {
+    double factor; ///< Downsampling factor applied to the input time series.
+    double tau; ///< Sampling interval after downsampling, in seconds.
+    size_t size; ///< Number of samples after downsampling.
+    double noisevar; ///< Per-sample noise variance in input-variance units.
+    double noisecov1; ///< Lag-1 noise covariance in input-variance units.
+    std::vector<TransformSpec> transform_specs; ///< Transforms at this resolution.
+};
 
-/*
-Returns the total number of trial periods in a periodogram
-*/
-size_t periodogram_length(
-    size_t size,
-    double tsamp,
-    double period_min,
-    double period_max,
-    size_t bins_min,
-    size_t bins_max
-) {
-    periodogram_check_arguments(
-        size, tsamp, period_min, period_max, bins_min, bins_max
-    );
+/**
+ * Precomputed execution schedule for a periodogram search.
+ *
+ * The plan records each downsampling octave and transform exactly once,
+ * including contiguous output offsets and the exact total output length.
+ */
+class PeriodogramPlan {
+  public:
+    /**
+     * Build and validate the periodogram schedule.
+     *
+     * @param config Search dimensions and period/fold-bin limits.
+     * @throws std::invalid_argument If a search argument or downsampling factor
+     *                               is invalid.
+     * @throws std::overflow_error If the total periodogram length exceeds `size_t`.
+     */
+    explicit PeriodogramPlan(PeriodogramConfig config) : config_(config) {
+        validate_periodogram_config(config_);
 
-    // Initial downsampling factor
-    // We want: ds_ini * tsamp * bmin = period_min
-    double ds_ini = period_min / (tsamp * bins_min);
+        // Initial downsampling factor
+        // We want: ds_ini * tsamp * bmin = period_min
+        const double ds_ini = config_.period_min / (config_.tsamp * config_.bins_min);
 
-    // Geometric growth factor for the downsampling factor
-    double ds_geo = (bins_max + 1.0) / bins_min;
+        // Geometric growth factor for the downsampling factor
+        const double ds_geo = (config_.bins_max + 1.0) / config_.bins_min;
 
-    // Number of required downsampling cycles
-    size_t num_downsamplings =
-        std::ceil(std::log(period_max / period_min) / std::log(ds_geo));
-    size_t length = 0; // total number of period trials, to be calculated
+        // Number of required downsampling octaves
+        const size_t num_octaves =
+            std::ceil(std::log(config_.period_max / config_.period_min) / std::log(ds_geo));
+        max_samples_ = downsampled_size(config_.size, ds_ini);
+        octaves_.reserve(num_octaves);
 
-    /* Downsampling loop */
-    for (size_t ids = 0; ids < num_downsamplings; ++ids) {
-        const double f = ds_ini * std::pow(ds_geo, ids); // current downsampling factor
-        const double tau = f * tsamp;                    // current sampling time
-        const double period_max_samples = period_max / tau;
-        const size_t n = downsampled_size(size, f); // current number of input samples
+        for (size_t octave_index = 0; octave_index < num_octaves; ++octave_index) {
+            const double factor = ds_ini * std::pow(ds_geo, octave_index);
+            const double tau = factor * config_.tsamp;
+            const double period_max_samples = config_.period_max / tau;
+            const size_t n = downsampled_size(config_.size, factor);
 
-        // Min and max number of bins with which to FFA transform in order to
-        // cover all trial periods between period_min and period_max.
-        // NOTE: bstop is INclusive
-        // Also, we MUST enforce bstop <= n, to avoid doing an FFA transform with 0
-        // rows
-        const size_t bstart = bins_min;
-        const size_t bstop = std::min({bins_max, n, size_t(period_max_samples)});
+            // Match the check downsample() performs before calculating moments.
+            if (factor != 1.0)
+                check_downsampling_factor(config_.size, factor);
+            const auto [noisevar, noisecov1] =
+                downsampled_noise_moments(config_.size, factor);
 
-        /* FFA transform loop */
-        for (size_t bins = bstart; bins <= bstop; ++bins) {
-            const size_t rows = n / bins;
-            const double period_ceil = std::min(period_max_samples, bins + 1.0);
-            const size_t rows_eval = std::min(rows, ceilshift(rows, bins, period_ceil));
-            length += rows_eval;
+            // bstop is inclusive, and must not exceed n.
+            const size_t bstop =
+                std::min({config_.bins_max, n, size_t(period_max_samples)});
+            OctaveSpec octave{
+                factor, tau, n, noisevar, noisecov1, {}
+            };
+
+            for (size_t bins = config_.bins_min; bins <= bstop; ++bins) {
+                const size_t rows = n / bins;
+                const double period_ceil = std::min(period_max_samples, bins + 1.0);
+                const size_t rows_eval = usable_ffa_rows(rows, bins, period_ceil);
+
+                octave.transform_specs.push_back(
+                    TransformSpec{bins, rows, rows_eval, total_periods_}
+                );
+                total_periods_ += rows_eval;
+            }
+
+            octaves_.push_back(std::move(octave));
         }
     }
-    return length;
-}
 
-/*
-Compute the periodogram of a time series that has been normalised to zero mean
-and unit variance. Outputs are: trial periods (num_periods elements), number of
-phase bins used in the fold (num_periods elements), and signal to noise ratio
-(num_periods * num_widths elements)
-*/
+    /** Return the validated search configuration. */
+    const PeriodogramConfig &config() const { return config_; }
+
+    /** Return the immutable downsampling-octave schedule. */
+    const std::vector<OctaveSpec> &octaves() const { return octaves_; }
+
+    /** Return the exact number of period rows produced by the plan. */
+    size_t total_periods() const { return total_periods_; }
+
+    /** Return the largest downsampled input size required for scratch buffers. */
+    size_t max_samples() const { return max_samples_; }
+
+  private:
+    PeriodogramConfig config_; ///< Validated input search parameters.
+    std::vector<OctaveSpec> octaves_; ///< Ordered downsampling and transform schedule.
+    size_t total_periods_ = 0; ///< Total number of emitted period trials.
+    size_t max_samples_ = 0; ///< Maximum downsampled sample count across octaves.
+};
+
+
+/**
+ * Compute a periodogram using a precomputed execution plan.
+ *
+ * The input time series must be normalised to zero mean and unit variance.
+ * Output rows are written to the offsets recorded by `plan`.
+ *
+ * @param data Normalised input time-series samples.
+ * @param widths Trial pulse widths in fold bins; each must be positive and
+ *               smaller than the bin count of every transform.
+ * @param num_widths Number of trial pulse widths.
+ * @param plan Precomputed search schedule for this input length.
+ * @param periods Output trial periods in seconds; capacity must be
+ *                `plan.total_periods()`.
+ * @param foldbins Output fold-bin count for each period; capacity must be
+ *                 `plan.total_periods()`.
+ * @param snr Row-major S/N output with capacity for
+ *            `plan.total_periods() * num_widths` values.
+ */
 void periodogram(
     const float *__restrict__ data,
-    size_t size,
-    double tsamp,
     const size_t *__restrict__ widths,
     size_t num_widths,
-    double period_min,
-    double period_max,
-    size_t bins_min,
-    size_t bins_max,
+    const PeriodogramPlan &plan,
     double *__restrict__ periods,
     uint32_t *__restrict__ foldbins,
     float *__restrict__ snr
 ) {
-    periodogram_check_arguments(
-        size, tsamp, period_min, period_max, bins_min, bins_max
-    );
-
-    // Initial downsampling factor
-    // We want: ds_ini * tsamp * bmin = period_min
-    double ds_ini = period_min / (tsamp * bins_min);
-
-    // Geometric growth factor for the downsampling factor
-    double ds_geo = (bins_max + 1.0) / bins_min;
-
-    // Number of required downsampling cycles
-    size_t num_downsamplings =
-        std::ceil(std::log(period_max / period_min) / std::log(ds_geo));
-
     // Allocate buffers
-    const size_t bufsize = downsampled_size(size, ds_ini);
+    const size_t bufsize = plan.max_samples();
     std::unique_ptr<float[]> input_mem(new float[bufsize]);
     std::unique_ptr<float[]> ffabuf_mem(new float[bufsize]);
     std::unique_ptr<float[]> ffaout_mem(new float[bufsize]);
-    const float *input = input_mem.get();
     float *ffabuf = ffabuf_mem.get();
     float *ffaout = ffaout_mem.get();
 
-    /* Downsampling loop */
-    for (size_t ids = 0; ids < num_downsamplings; ++ids) {
-        const double f = ds_ini * std::pow(ds_geo, ids); // current downsampling factor
-        const double tau = f * tsamp;                    // current sampling time
-        const double period_max_samples = period_max / tau;
-        const size_t n = downsampled_size(size, f); // current number of input samples
-
+    for (const auto &octave : plan.octaves()) {
+        const float *input = data;
         // downsample() requires f > 1, but we still allow searching the data at
         // their original resolution.
-        if (f == 1) {
-            input = data;
-        } else {
-            downsample(data, size, f, input_mem.get());
+        if (octave.factor != 1.0) {
+            downsample(data, plan.config().size, octave.factor, input_mem.get());
             input = input_mem.get();
         }
 
-        const auto [data_noisevar, data_noisecov1] = downsampled_noise_moments(size, f);
+        for (const auto &tspec : octave.transform_specs) {
+            transform(input, tspec.rows, tspec.bins, ffabuf, ffaout);
 
-        // Min and max number of bins with which to FFA transform in order to
-        // cover all trial periods between period_min and period_max.
-        // NOTE: bstop is INclusive
-        // Also, we MUST enforce bstop <= n, to avoid doing an FFA transform with 0
-        // rows
-        const size_t bstart = bins_min;
-        const size_t bstop = std::min({bins_max, n, size_t(period_max_samples)});
-
-        /* FFA transform loop */
-        for (size_t bins = bstart; bins <= bstop; ++bins) {
-            const size_t rows = n / bins;
-            const double period_ceil = std::min(period_max_samples, bins + 1.0);
-            const size_t rows_eval = std::min(rows, ceilshift(rows, bins, period_ceil));
-
-            transform(input, rows, bins, ffabuf, ffaout);
+            float *transform_snr = snr;
+            if (num_widths != 0 && tspec.output_offset != 0)
+                transform_snr += tspec.output_offset * num_widths;
 
             snr2(
                 ffaout,
-                rows_eval,
-                bins,
+                tspec.rows_eval,
+                tspec.bins,
                 widths,
                 num_widths,
-                rows * data_noisevar,
-                rows * data_noisecov1,
-                snr
+                tspec.rows * octave.noisevar,
+                tspec.rows * octave.noisecov1,
+                transform_snr
             );
 
-            for (size_t s = 0; s < rows_eval; ++s) {
-                periods[s] = tau * bins * bins / (bins - s / (rows - 1.0));
-                foldbins[s] = bins;
+            for (size_t s = 0; s < tspec.rows_eval; ++s) {
+                const size_t output_index = tspec.output_offset + s;
+                periods[output_index] = octave.tau *
+                                        trial_period_samples(
+                                            tspec.rows, tspec.bins, s
+                                        );
+                foldbins[output_index] = tspec.bins;
             }
-
-            snr += rows_eval * num_widths;
-            periods += rows_eval;
-            foldbins += rows_eval;
         }
     }
 }
