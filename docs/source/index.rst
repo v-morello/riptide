@@ -47,6 +47,7 @@ __ https://arxiv.org/abs/2004.03701
    :caption: Mathematical background
 
    math/snr-normalisation
+   math/cpp-kernels
 
 .. toctree::
    :maxdepth: 2
