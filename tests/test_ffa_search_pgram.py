@@ -3,8 +3,34 @@ import tempfile
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pytest
 
-from riptide import TimeSeries, ffa_search, load_json, save_json
+from riptide import TimeSeries, ffa_search, libcpp, load_json, save_json
+
+
+def test_libcpp_periodogram_outputs_match_for_serial_and_parallel_octaves():
+    """Return identical periodogram arrays with one or multiple workers."""
+    rng = np.random.default_rng(42)
+    data = rng.standard_normal(8192, dtype=np.float32)
+    data -= data.mean(dtype=np.float64)
+    data /= data.std(dtype=np.float64)
+    widths = np.asarray([1, 2, 4, 8], dtype=np.uintp)
+    args = (data, 0.001, widths, 0.032, 0.8, 32, 40)
+
+    serial = libcpp.periodogram(*args, num_threads=1)
+    parallel = libcpp.periodogram(*args, num_threads=4)
+
+    for serial_output, parallel_output in zip(serial, parallel, strict=True):
+        np.testing.assert_array_equal(serial_output, parallel_output)
+
+
+def test_libcpp_periodogram_raises_value_error_when_num_threads_is_zero():
+    """Reject a zero worker count with ValueError."""
+    data = np.ones(4096, dtype=np.float32)
+    widths = np.asarray([1], dtype=np.uintp)
+
+    with pytest.raises(ValueError, match="num_threads must be > 0"):
+        libcpp.periodogram(data, 0.001, widths, 0.032, 0.064, 32, 40, num_threads=0)
 
 
 def test_ffa_search():

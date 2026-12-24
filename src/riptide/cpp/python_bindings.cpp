@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 
 #include "downsample.hpp"
@@ -129,7 +130,8 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
     double period_min,
     double period_max,
     size_t bins_min,
-    size_t bins_max
+    size_t bins_max,
+    size_t num_threads
 ) {
     assert_c_contiguous(arr_data);
     assert_c_contiguous(arr_widths);
@@ -156,7 +158,8 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
         plan,
         periods.mutable_data(0),
         foldbins.mutable_data(0),
-        snrs.mutable_data(0)
+        snrs.mutable_data(0),
+        num_threads
     );
 
     return std::make_tuple(periods, foldbins, snrs);
@@ -263,8 +266,10 @@ PYBIND11_MODULE(libcpp, m) {
         py::arg("period_max"),
         py::arg("bins_min"),
         py::arg("bins_max"),
+        py::arg("num_threads") = 1,
         "Compute the periodogram of a time series. Returns a 3-tuple of "
-        "arrays: trial periods, number of phase bins, S/N"
+        "arrays: trial periods, number of phase bins, S/N. ``num_threads`` "
+        "sets the maximum number of workers assigned to downsampling octaves."
     );
 
     m.def(

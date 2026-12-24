@@ -30,7 +30,13 @@ ext_modules = [
         "riptide.libcpp",
         sorted(["src/riptide/cpp/python_bindings.cpp"]),
         cxx_std=17,
-        extra_compile_args=["-O3", "-march=native"] + SAFE_FAST_MATH_FLAGS,
+        extra_compile_args=[
+            "-O3",
+            "-march=native",
+            "-pthread",
+        ]
+        + SAFE_FAST_MATH_FLAGS,
+        extra_link_args=["-pthread"],
     ),
 ]
 

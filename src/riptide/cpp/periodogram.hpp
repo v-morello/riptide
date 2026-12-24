@@ -2,13 +2,17 @@
 #define PERIODOGRAM_HPP
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef> // size_t
 #include <cstdint>
+#include <exception>
 #include <initializer_list>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -212,6 +216,19 @@ class PeriodogramPlan {
     size_t max_samples_ = 0; ///< Maximum downsampled sample count across octaves.
 };
 
+/**
+ * Scratch buffers owned by one periodogram worker.
+ */
+struct PeriodogramWorkspace {
+    explicit PeriodogramWorkspace(size_t size)
+        : downsample(new float[size]),
+          transform_temp(new float[size]),
+          transform_output(new float[size]) {}
+
+    std::unique_ptr<float[]> downsample;
+    std::unique_ptr<float[]> transform_temp;
+    std::unique_ptr<float[]> transform_output;
+};
 
 /**
  * Compute a periodogram using a precomputed execution plan.
@@ -230,6 +247,8 @@ class PeriodogramPlan {
  *                 `plan.total_periods()`.
  * @param snr Row-major S/N output with capacity for
  *            `plan.total_periods() * num_widths` values.
+ * @param num_threads Maximum number of workers used across downsampling
+ *                    octaves; must be positive.
  */
 void periodogram(
     const float *__restrict__ data,
@@ -238,53 +257,109 @@ void periodogram(
     const PeriodogramPlan &plan,
     double *__restrict__ periods,
     uint32_t *__restrict__ foldbins,
-    float *__restrict__ snr
+    float *__restrict__ snr,
+    size_t num_threads
 ) {
-    // Allocate buffers
-    const size_t bufsize = plan.max_samples();
-    std::unique_ptr<float[]> input_mem(new float[bufsize]);
-    std::unique_ptr<float[]> ffabuf_mem(new float[bufsize]);
-    std::unique_ptr<float[]> ffaout_mem(new float[bufsize]);
-    float *ffabuf = ffabuf_mem.get();
-    float *ffaout = ffaout_mem.get();
+    if (num_threads == 0)
+        throw std::invalid_argument("num_threads must be > 0");
 
-    for (const auto &octave : plan.octaves()) {
-        const float *input = data;
-        // downsample() requires f > 1, but we still allow searching the data at
-        // their original resolution.
-        if (octave.factor != 1.0) {
-            downsample(data, plan.config().size, octave.factor, input_mem.get());
-            input = input_mem.get();
-        }
+    const auto &octaves = plan.octaves();
+    if (octaves.empty())
+        return;
 
-        for (const auto &tspec : octave.transform_specs) {
-            transform(input, tspec.rows, tspec.bins, ffabuf, ffaout);
+    const size_t worker_count = std::min(num_threads, octaves.size());
+    std::atomic<size_t> next_octave{0};
+    std::atomic<bool> stop{false};
+    std::mutex exception_mutex;
+    std::exception_ptr worker_exception;
 
-            float *transform_snr = snr;
-            if (num_widths != 0 && tspec.output_offset != 0)
-                transform_snr += tspec.output_offset * num_widths;
+    auto worker = [&]() {
+        try {
+            PeriodogramWorkspace workspace(plan.max_samples());
+            while (!stop.load()) {
+                const size_t octave_index = next_octave.fetch_add(1);
+                if (octave_index >= octaves.size())
+                    return;
 
-            snr2(
-                ffaout,
-                tspec.rows_eval,
-                tspec.bins,
-                widths,
-                num_widths,
-                tspec.rows * octave.noisevar,
-                tspec.rows * octave.noisecov1,
-                transform_snr
-            );
+                const auto &octave = octaves[octave_index];
+                const float *input = data;
+                // downsample() requires f > 1, but we still allow searching
+                // the data at their original resolution.
+                if (octave.factor != 1.0) {
+                    downsample(
+                        data,
+                        plan.config().size,
+                        octave.factor,
+                        workspace.downsample.get()
+                    );
+                    input = workspace.downsample.get();
+                }
 
-            for (size_t s = 0; s < tspec.rows_eval; ++s) {
-                const size_t output_index = tspec.output_offset + s;
-                periods[output_index] = octave.tau *
-                                        trial_period_samples(
-                                            tspec.rows, tspec.bins, s
-                                        );
-                foldbins[output_index] = tspec.bins;
+                for (const auto &tspec : octave.transform_specs) {
+                    transform(
+                        input,
+                        tspec.rows,
+                        tspec.bins,
+                        workspace.transform_temp.get(),
+                        workspace.transform_output.get()
+                    );
+
+                    float *transform_snr = snr;
+                    if (num_widths != 0 && tspec.output_offset != 0)
+                        transform_snr += tspec.output_offset * num_widths;
+
+                    snr2(
+                        workspace.transform_output.get(),
+                        tspec.rows_eval,
+                        tspec.bins,
+                        widths,
+                        num_widths,
+                        tspec.rows * octave.noisevar,
+                        tspec.rows * octave.noisecov1,
+                        transform_snr
+                    );
+
+                    for (size_t s = 0; s < tspec.rows_eval; ++s) {
+                        const size_t output_index = tspec.output_offset + s;
+                        periods[output_index] =
+                            octave.tau *
+                            trial_period_samples(tspec.rows, tspec.bins, s);
+                        foldbins[output_index] = tspec.bins;
+                    }
+                }
             }
+        } catch (...) {
+            stop.store(true);
+            std::lock_guard<std::mutex> lock(exception_mutex);
+            if (!worker_exception)
+                worker_exception = std::current_exception();
         }
+    };
+
+    if (worker_count == 1) {
+        worker();
+        if (worker_exception)
+            std::rethrow_exception(worker_exception);
+        return;
     }
+
+    std::vector<std::thread> workers;
+    workers.reserve(worker_count);
+    try {
+        for (size_t i = 0; i < worker_count; ++i)
+            workers.emplace_back(worker);
+    } catch (...) {
+        const auto thread_exception = std::current_exception();
+        stop.store(true);
+        for (auto &thread : workers)
+            thread.join();
+        std::rethrow_exception(thread_exception);
+    }
+
+    for (auto &thread : workers)
+        thread.join();
+    if (worker_exception)
+        std::rethrow_exception(worker_exception);
 }
 
 } // namespace riptide
