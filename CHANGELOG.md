@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.3.1 - 2026-12-24
+
+General C++ code cleanup and documentation pass. Made some light optimisations.
+
+### Added
+
+- Documented C++ kernel details, including real-valued downsampling and FFA period cutoffs.
+
+### Changed
+
+- Improved periodogram performance by avoiding repeated noise-statistics and S/N normalization calculations.
+- Build the C++ extension with the C++17 standard.
+
+### Removed
+
+- Removed the low-level `riptide.libcpp.snr1()` Python binding.
+
 ## 0.3.0 - 2026-12-22
 
 ### Fixed
