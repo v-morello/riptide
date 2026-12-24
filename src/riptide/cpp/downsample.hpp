@@ -141,7 +141,7 @@ downsampled_noise_moments_exact(size_t num_samples, double f) {
 
 /*
 Downsample input array by a real-valued factor. Output must have capacity for
-floor((size - 1.0) / f) elements
+floor(size / f) elements
 */
 void downsample(
     const float *__restrict__ in, size_t size, double f, float *__restrict__ out
@@ -163,10 +163,9 @@ void downsample(
         // minimum (inclusive) and maximum (inclusive)
         // input sample indices that must be read to compute output sample k
         const size_t imin = std::floor(start);
-        // NOTE: floor() is OK in imax calculation,
-        // because the input sample index imax covers the input x-coordinate range
-        // [imax, imax+1] NOTE 2: when f divides size, for the last output sample we
-        // have end = N, hence the need to enforce imax < N
+        // NOTE: floor() is OK in imax calculation because an integral right edge
+        // can contribute a final sample with zero weight. When f divides size,
+        // the last output has end = N, so imax must be clipped to N - 1.
         const size_t imax = std::min(std::floor(end), N - 1.0);
 
         // Weights to be applied to samples imin and imax
