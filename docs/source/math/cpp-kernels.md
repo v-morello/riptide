@@ -46,6 +46,7 @@ $$
 P_s = \frac{\tau b^2}{b - s/(m-1)}.
 $$
 
+There is an edge case for $m = 1$ that we treat below.
 For the last row $s = m - 1$, this exceeds the base period $b + 1$ of the next
 FFA transform, which means some of the last few rows may be redundant trials
 that should be ignored. Considering a maximum trial period $P_{\max}$, and
@@ -56,7 +57,8 @@ x = b(m-1)\left(1 - \frac{b\tau}{P_{\max}}\right);
 $$
 
 the first shift whose period is equal to or greater than $P_{\max}$ is
-$\lceil x\rceil$. For the common case $P_{\max}=(b+1)\tau$, this reduces to
+$\lceil x\rceil$. For the common case $P_{\max}=(b+1)\tau$, this
+reduces to
 
 $$
 x = \frac{b(m-1)}{b+1}.
@@ -67,3 +69,5 @@ The code therefore only considers the first $n_{\mathrm{eval}}$ rows defined as
 $$
 n_{\mathrm{eval}} = \min\!\left(m, \lceil x\rceil\right).
 $$
+
+For a trivial $m = 1$ FFA transform, the sole row is valid if $P_{\max} > b\tau$.
