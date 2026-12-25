@@ -1,8 +1,23 @@
+import os
+
 from riptide import libcpp
 
 from .ffautils import generate_width_trials
 from .periodogram import Periodogram
 from .timing import timing
+
+
+def _get_available_cpu_count():
+    # Prefer Python 3.13+'s process-aware API when available.
+    if hasattr(os, "process_cpu_count"):
+        cpu_count = os.process_cpu_count()
+    # Older Python versions can use affinity when the platform exposes it.
+    elif hasattr(os, "sched_getaffinity"):
+        cpu_count = len(os.sched_getaffinity(0))
+    # Otherwise, use the portable system-wide count.
+    else:
+        cpu_count = os.cpu_count()
+    return cpu_count or 1
 
 
 @timing
@@ -18,6 +33,7 @@ def ffa_search(  # noqa: PLR0913, PLR0917
     rmed_width=4.0,
     rmed_minpts=101,
     already_normalised=False,
+    num_threads=None,
 ):
     """
     Run a FFA search of a single TimeSeries object, producing its periodogram.
@@ -64,6 +80,10 @@ def ffa_search(  # noqa: PLR0913, PLR0917
     already_normalised : bool
         Assume that the data are already normalised to zero mean and unit
         standard deviation
+    num_threads : int or None
+        Maximum number of parallel threads used to process periodogram
+        downsampling octaves. If None, use the number of threads available to
+        the current process.
 
     Returns
     -------
@@ -80,8 +100,17 @@ def ffa_search(  # noqa: PLR0913, PLR0917
         tseries = tseries.normalise()
 
     widths = generate_width_trials(bins_min, ducy_max=ducy_max, wtsp=wtsp)
+    if num_threads is None:
+        num_threads = _get_available_cpu_count()
     periods, foldbins, snrs = libcpp.periodogram(
-        tseries.data, tseries.tsamp, widths, period_min, period_max, bins_min, bins_max
+        tseries.data,
+        tseries.tsamp,
+        widths,
+        period_min,
+        period_max,
+        bins_min,
+        bins_max,
+        num_threads=num_threads,
     )
     pgram = Periodogram(widths, periods, foldbins, snrs, metadata=tseries.metadata)
     return tseries, pgram

@@ -11,6 +11,17 @@ from riptide.clustering import cluster1d
 log = logging.getLogger("riptide.rseek")
 
 
+def positive_int(value):
+    """Parse a positive integer command-line argument."""
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
 def get_parser():
     """Create the command-line argument parser."""
     parser = argparse.ArgumentParser(
@@ -62,6 +73,15 @@ def get_parser():
         type=float,
         default=1.5,
         help="Geometric factor between consecutive trial pulse widths",
+    )
+    parser.add_argument(
+        "--num-threads",
+        type=positive_int,
+        default=None,
+        help=(
+            "Maximum number of worker threads for periodogram computation; "
+            "when omitted, use the number available to this process"
+        ),
     )
     parser.add_argument(
         "--rmed_width",
@@ -144,6 +164,7 @@ def run_program(args):
         rmed_minpts=args.rmed_minpts,
         wtsp=args.wtsp,
         ducy_max=0.3,
+        num_threads=args.num_threads,
     )
     peaks, __ = find_peaks(pgram, smin=args.smin, clrad=args.clrad)
 

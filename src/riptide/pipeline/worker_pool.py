@@ -67,7 +67,13 @@ class WorkerPool:
 
         for conf in self.range_confs:
             kw_search = conf.ffa_search.model_dump()
-            kw_search.update({"deredden": False, "already_normalised": True})
+            kw_search.update(
+                {
+                    "deredden": False,
+                    "already_normalised": True,
+                    "num_threads": 1,
+                }
+            )
             tsdr, pgram = ffa_search(ts, **kw_search)
             peaks, polycos = find_peaks(pgram, **conf.find_peaks.model_dump())
             allpeaks.extend(peaks)

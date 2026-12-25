@@ -54,11 +54,19 @@ __ https://www.atnf.csiro.au/research/pulsar/psrcat/proc_form.php?version=1.63&J
 
    # Compute periodogram
    ts, pgram = ffa_search(
-      tseries_presto, period_min=0.5, period_max=3.0, bins_min=240, bins_max=260, rmed_width=4.0)
+      tseries_presto,
+      period_min=0.5,
+      period_max=3.0,
+      bins_min=240,
+      bins_max=260,
+      rmed_width=4.0,
+      num_threads=4,
+   )
 
 The ``rmed_width`` argument is the width (in seconds) of the running median filter subtracted from 
 the data before searching it. Why this is almost always necessary will be apparent below. 
-``ffa_search()`` returns:
+``num_threads`` controls the maximum number of parallel threads used across periodogram downsampling
+octaves. ``ffa_search()`` returns:
 
 * The de-reddened and normalised copy of the input time series that was actually searched
 * The output ``Periodogram``
@@ -252,7 +260,7 @@ detections.
 
 .. code-block:: console
 
-   $ rseek --Pmin 0.5 --Pmax 2.0 --bmin 480 --bmax 520 -f presto J1855+0307_DM400.00.inf
+   $ rseek --Pmin 0.5 --Pmax 2.0 --bmin 480 --bmax 520 --num-threads 4 -f presto J1855+0307_DM400.00.inf
    
         period          freq  width     ducy       dm    snr
    0.845358133   1.182930596      9    1.81%   400.00   18.4
@@ -261,3 +269,6 @@ detections.
    1.268034192   0.788622267      4    0.81%   400.00    8.6
    1.869356204   0.534943526    141   29.19%   400.00    8.4
    1.127147566   0.887195280      6    1.16%   400.00    7.7
+
+The ``--num-threads`` option defaults to ``1``; increase it to parallelize the periodogram
+computation for this input time series.
