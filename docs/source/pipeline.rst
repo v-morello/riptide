@@ -96,12 +96,13 @@ Configuring the riptide pipeline
 --------------------------------
 
 The ``rffa`` application is highly flexible and takes a YAML configuration file as
-an input. A `model configuration file`_, with detailed comments, can be found in the repository.
-This should be your starting point. Most sections are mandatory, while many individual
+an input. A complete example configuration, with detailed comments, is included below.
+Use it as your starting point. Most sections are mandatory, while many individual
 parameters have documented defaults. The configuration is validated with Pydantic, and
 malformed values result in an error identifying the invalid field.
 
-.. _`model configuration file`: https://github.com/v-morello/riptide/blob/master/riptide/pipeline/config/example.yaml
+.. literalinclude:: ../../src/riptide/pipeline/config/example.yaml
+   :language: yaml
 
 
 Number of parallel processes
