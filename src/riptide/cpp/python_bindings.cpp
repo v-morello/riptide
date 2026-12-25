@@ -156,10 +156,9 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
         foldbins.mutable_data(0),
         snrs.mutable_data(0)
     };
-
     {
         py::gil_scoped_release release;
-        riptide::periodogram(arrays, plan, num_threads);
+        riptide::compute_periodogram(plan, arrays, num_threads);
     }
 
     return std::make_tuple(periods, foldbins, snrs);

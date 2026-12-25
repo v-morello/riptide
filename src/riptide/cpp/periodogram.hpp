@@ -6,13 +6,9 @@
 #include <cmath>
 #include <cstddef> // size_t
 #include <cstdint>
-#include <exception>
-#include <initializer_list>
+#include <future>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
-#include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -28,7 +24,7 @@ namespace riptide {
  * @param condition Condition that must be true.
  * @param errmsg Message included in the exception when `condition` is false.
  */
-void check_arg(bool condition, std::string const &errmsg) {
+void check_arg(bool condition, const char *errmsg) {
     if (!(condition))
         throw std::invalid_argument(errmsg);
 }
@@ -48,7 +44,7 @@ double trial_period_samples(size_t rows, size_t cols, size_t shift) {
     if (rows == 1)
         return static_cast<double>(cols);
 
-    shift = std::clamp(shift, size_t{0}, rows - 1);
+    shift = std::min(shift, rows - 1);
     const double bins = static_cast<double>(cols);
     return bins * bins / (bins - shift / (rows - 1.0));
 }
@@ -245,132 +241,95 @@ struct PeriodogramWorkspace {
     std::unique_ptr<float[]> transform_output;
 };
 
-/**
- * Compute a periodogram using a precomputed execution plan.
- *
- * The input time series must be normalised to zero mean and unit variance.
- * Output rows are written to the offsets recorded by `plan`.
- *
- * @param data Normalised input time-series samples.
- * @param widths Trial pulse widths in fold bins; each must be positive and
- *               smaller than the bin count of every transform.
- * @param num_widths Number of trial pulse widths.
- * @param plan Precomputed search schedule for this input length.
- * @param periods Output trial periods in seconds; capacity must be
- *                `plan.total_periods()`.
- * @param foldbins Output fold-bin count for each period; capacity must be
- *                 `plan.total_periods()`.
- * @param snr Row-major S/N output with capacity for
- *            `plan.total_periods() * num_widths` values.
- * @param num_threads Maximum number of workers used across downsampling
- *                    octaves; must be positive.
- */
-void periodogram(
-    PeriodogramArraysView arrays,
+
+
+void process_octave(
     const PeriodogramPlan &plan,
-    size_t num_threads
+    const OctaveSpec &octave,
+    PeriodogramArraysView arrays,
+    PeriodogramWorkspace &workspace
 ) {
-    if (num_threads == 0)
-        throw std::invalid_argument("num_threads must be > 0");
+    const size_t num_widths = plan.config().num_widths;
+    const float *input = arrays.data;
+
+    // downsample() requires f > 1, but we still allow searching
+    // the data at their original resolution.
+    if (octave.factor != 1.0) {
+        downsample(
+            arrays.data, plan.config().size, octave.factor, workspace.downsample.get()
+        );
+        input = workspace.downsample.get();
+    }
+
+    for (const auto &tspec : octave.transform_specs) {
+        transform(
+            input,
+            tspec.rows,
+            tspec.bins,
+            workspace.transform_temp.get(),
+            workspace.transform_output.get()
+        );
+
+        snr2(
+            workspace.transform_output.get(),
+            tspec.rows_eval,
+            tspec.bins,
+            arrays.widths,
+            num_widths,
+            tspec.rows * octave.noisevar,
+            tspec.rows * octave.noisecov1,
+            arrays.snr + tspec.output_offset * num_widths
+        );
+
+        for (size_t s = 0; s < tspec.rows_eval; ++s) {
+            const size_t output_index = tspec.output_offset + s;
+            arrays.periods[output_index] =
+                octave.tau * trial_period_samples(tspec.rows, tspec.bins, s);
+            arrays.foldbins[output_index] = tspec.bins;
+        }
+    }
+}
+
+/**
+ * Execute a precomputed periodogram plan in parallel.
+ *
+ * @param plan Precomputed search schedule to execute.
+ * @param arrays Views of the input and output arrays.
+ * @param max_threads Maximum worker count; must be positive.
+ * @throws std::invalid_argument If `max_threads` is zero.
+ */
+void compute_periodogram(
+    const PeriodogramPlan &plan,
+    PeriodogramArraysView arrays,
+    size_t max_threads
+) {
+    check_arg(max_threads > 0, "num_threads must be > 0");
 
     const auto &octaves = plan.octaves();
     if (octaves.empty())
         return;
 
-    const size_t worker_count = std::min(num_threads, octaves.size());
-    std::atomic<size_t> next_octave{0};
-    std::atomic<bool> stop{false};
-    std::mutex exception_mutex;
-    std::exception_ptr worker_exception;
-
-    auto worker = [&]() {
+    std::atomic<size_t> next{0};
+    auto worker = [&] {
         try {
             PeriodogramWorkspace workspace(plan.max_samples());
-            const size_t num_widths = plan.config().num_widths;
-
-            while (!stop.load()) {
-                const size_t octave_index = next_octave.fetch_add(1);
-                if (octave_index >= octaves.size())
-                    return;
-
-                const auto &octave = octaves[octave_index];
-                const float *input = arrays.data;
-                // downsample() requires f > 1, but we still allow searching
-                // the data at their original resolution.
-                if (octave.factor != 1.0) {
-                    downsample(
-                        arrays.data,
-                        plan.config().size,
-                        octave.factor,
-                        workspace.downsample.get()
-                    );
-                    input = workspace.downsample.get();
-                }
-
-                for (const auto &tspec : octave.transform_specs) {
-                    transform(
-                        input,
-                        tspec.rows,
-                        tspec.bins,
-                        workspace.transform_temp.get(),
-                        workspace.transform_output.get()
-                    );
-
-                    float *transform_snr = arrays.snr + tspec.output_offset * num_widths;
-
-                    snr2(
-                        workspace.transform_output.get(),
-                        tspec.rows_eval,
-                        tspec.bins,
-                        arrays.widths,
-                        num_widths,
-                        tspec.rows * octave.noisevar,
-                        tspec.rows * octave.noisecov1,
-                        transform_snr
-                    );
-
-                    for (size_t s = 0; s < tspec.rows_eval; ++s) {
-                        const size_t output_index = tspec.output_offset + s;
-                        arrays.periods[output_index] =
-                            octave.tau *
-                            trial_period_samples(tspec.rows, tspec.bins, s);
-                        arrays.foldbins[output_index] = tspec.bins;
-                    }
-                }
-            }
+            for (size_t i; (i = next++) < octaves.size();)
+                process_octave(plan, octaves[i], arrays, workspace);
         } catch (...) {
-            stop.store(true);
-            std::lock_guard<std::mutex> lock(exception_mutex);
-            if (!worker_exception)
-                worker_exception = std::current_exception();
+            next = octaves.size();
+            throw;
         }
     };
 
-    if (worker_count == 1) {
-        worker();
-        if (worker_exception)
-            std::rethrow_exception(worker_exception);
-        return;
-    }
+    std::vector<std::future<void>> futures;
+    for (size_t i = 1; i < std::min(max_threads, octaves.size()); ++i)
+        futures.push_back(std::async(std::launch::async, worker));
 
-    std::vector<std::thread> workers;
-    workers.reserve(worker_count);
-    try {
-        for (size_t i = 0; i < worker_count; ++i)
-            workers.emplace_back(worker);
-    } catch (...) {
-        const auto thread_exception = std::current_exception();
-        stop.store(true);
-        for (auto &thread : workers)
-            thread.join();
-        std::rethrow_exception(thread_exception);
-    }
-
-    for (auto &thread : workers)
-        thread.join();
-    if (worker_exception)
-        std::rethrow_exception(worker_exception);
+    worker();
+    for (auto &future : futures)
+        future.get();
 }
+
 
 } // namespace riptide
 
