@@ -270,5 +270,5 @@ detections.
    1.869356204   0.534943526    141   29.19%   400.00    8.4
    1.127147566   0.887195280      6    1.16%   400.00    7.7
 
-The ``--num-threads`` option defaults to ``1``; increase it to parallelize the periodogram
-computation for this input time series.
+The ``--num-threads`` option defaults to the number of CPUs available to the process. Set it
+to limit parallelism for this input time series.
