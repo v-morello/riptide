@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Optional parallel periodogram computation through `ffa_search(num_threads=...)` and `rseek --num-threads`.
 
+### Removed
+
+- Removed the unused `fpmin` argument from `ffa_search()` and its pipeline configuration option.
+
 ## 0.3.1 - 2026-12-24
 
 General C++ code cleanup and documentation pass. Made some light optimisations.
