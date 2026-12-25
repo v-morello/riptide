@@ -28,7 +28,7 @@ void fused_rollback_add(
     size_t shift,
     T *__restrict__ z
 ) {
-    const size_t p = shift % size;
+    const size_t p = shift < size ? shift : shift % size;
     const size_t q = size - p;
     add(x, y + p, q, z);
     add(x + q, y, p, z + q);

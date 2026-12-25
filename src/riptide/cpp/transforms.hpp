@@ -24,9 +24,9 @@ void merge(
     for (size_t s = 0; s < rows; ++s) {
         const size_t h = kh * s + 0.5f;
         const size_t t = kt * s + 0.5f;
-        const size_t b = s - (h + t);
+        const size_t shift = s - t;
         fused_rollback_add(
-            thead + h * cols, ttail + t * cols, cols, h + b, out + s * cols
+            thead + h * cols, ttail + t * cols, cols, shift, out + s * cols
         );
     }
 }
