@@ -91,10 +91,6 @@ ranges:
       # Maximum number of output phase bins
       bins_max: 260
 
-      # Minimum number of signal periods that must fit in the data. In other
-      # words, place a dynamic cap on period_max equal to DATA_LENGTH / fpmin.
-      fpmin: 8
-
       # Multiplicative factor between consecutive boxcar width trials
       # Must be > 1. Lower values means more tighly spaced width trials.
       # wtsp = 1.5 means the following pulse width trials in number of bins:
@@ -137,7 +133,6 @@ ranges:
       period_max: 2.00
       bins_min: 480
       bins_max: 520
-      fpmin: 8
       wtsp: 1.5
     find_peaks:
       smin: 6.0
@@ -152,7 +147,6 @@ ranges:
       period_max: 120.00
       bins_min: 960
       bins_max: 1040
-      fpmin: 8
       wtsp: 1.5
     find_peaks:
       smin: 6.0

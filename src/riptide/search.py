@@ -10,7 +10,6 @@ def ffa_search(  # noqa: PLR0913, PLR0917
     tseries,
     period_min=1.0,
     period_max=30.0,
-    fpmin=8,
     bins_min=240,
     bins_max=260,
     ducy_max=0.20,
@@ -31,9 +30,6 @@ def ffa_search(  # noqa: PLR0913, PLR0917
         Minimum period to search in seconds
     period_max : float
         Maximum period to search in seconds
-    fpmin : int
-        Minimum number of signal periods that must fit in the data. In other
-        words, place a cap on period_max equal to DATA_LENGTH / fpmin
     bins_min : int
         Minimum number of phase bins in the folded data. Higher values
         provide better duty cycle resolution. As the code searches longer trial

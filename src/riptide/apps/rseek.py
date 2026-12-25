@@ -143,7 +143,6 @@ def run_program(args):
         rmed_width=args.rmed_width,
         rmed_minpts=args.rmed_minpts,
         wtsp=args.wtsp,
-        fpmin=1,  # No dynamic cap on period_max
         ducy_max=0.3,
     )
     peaks, __ = find_peaks(pgram, smin=args.smin, clrad=args.clrad)

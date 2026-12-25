@@ -51,7 +51,6 @@ class FFASearchConfig(ConfigModel):
     period_max: PositiveFloat
     bins_min: PositiveInt
     bins_max: PositiveInt
-    fpmin: PositiveInt = 8
     wtsp: float = Field(1.5, gt=1)
     ducy_max: float = Field(0.2, gt=0, lt=1)
 

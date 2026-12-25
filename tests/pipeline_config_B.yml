@@ -25,7 +25,6 @@ ranges:
       period_max: 4.00
       bins_min: 480
       bins_max: 520
-      fpmin: 8
       wtsp: 1.5
     find_peaks:
       smin: 7.0
