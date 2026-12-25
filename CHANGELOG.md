@@ -4,11 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Development
+## 0.3.2 - 2026-12-26
+
+Multithreaded periodogram calculation.
 
 ### Added
 
 - Optional parallel periodogram computation through `ffa_search(num_threads=...)` and `rseek --num-threads`.
+
+### Removed
+
+- Removed the unused `fpmin` argument from `ffa_search()` and its pipeline configuration option. The parameter stopped having any effect since commit `e8c6e18` (2020-07-06, just before the v0.2 release line).
 
 ## 0.3.1 - 2026-12-24
 
