@@ -91,13 +91,9 @@ struct PeriodogramConfig {
 void validate_periodogram_config(PeriodogramConfig const &config) {
     check_arg(config.tsamp > 0, "tsamp must be > 0");
     check_arg(config.period_min > 0, "period_min must be > 0");
-    check_arg(
-        config.period_max > config.period_min, "period_max must be > period_min"
-    );
+    check_arg(config.period_max > config.period_min, "period_max must be > period_min");
     check_arg(config.bins_min > 1, "bins_min must be > 1");
-    check_arg(
-        config.bins_max >= config.bins_min, "bins_max must be >= bins_min"
-    );
+    check_arg(config.bins_max >= config.bins_min, "bins_max must be >= bins_min");
     check_arg(
         config.period_min >= config.tsamp * config.bins_min,
         "Must have: period_min >= tsamp * bins_min "
@@ -122,10 +118,10 @@ struct TransformSpec {
  * (technically, it should be called a pseudo-octave)
  */
 struct OctaveSpec {
-    double factor; ///< Downsampling factor applied to the input time series.
-    double tau; ///< Sampling interval after downsampling, in seconds.
-    size_t size; ///< Number of samples after downsampling.
-    double noisevar; ///< Per-sample noise variance in input-variance units.
+    double factor;    ///< Downsampling factor applied to the input time series.
+    double tau;       ///< Sampling interval after downsampling, in seconds.
+    size_t size;      ///< Number of samples after downsampling.
+    double noisevar;  ///< Per-sample noise variance in input-variance units.
     double noisecov1; ///< Lag-1 noise covariance in input-variance units.
     std::vector<TransformSpec> transform_specs; ///< Transforms at this resolution.
 };
@@ -157,8 +153,9 @@ class PeriodogramPlan {
         const double ds_geo = (config_.bins_max + 1.0) / config_.bins_min;
 
         // Number of required downsampling octaves
-        const size_t num_octaves =
-            std::ceil(std::log(config_.period_max / config_.period_min) / std::log(ds_geo));
+        const size_t num_octaves = std::ceil(
+            std::log(config_.period_max / config_.period_min) / std::log(ds_geo)
+        );
         max_samples_ = downsampled_size(config_.size, ds_ini);
         octaves_.reserve(num_octaves);
 
@@ -177,18 +174,15 @@ class PeriodogramPlan {
             // bstop is inclusive, and must not exceed n.
             const size_t bstop =
                 std::min({config_.bins_max, n, size_t(period_max_samples)});
-            OctaveSpec octave{
-                factor, tau, n, noisevar, noisecov1, {}
-            };
+            OctaveSpec octave{factor, tau, n, noisevar, noisecov1, {}};
 
             for (size_t bins = config_.bins_min; bins <= bstop; ++bins) {
                 const size_t rows = n / bins;
                 const double period_ceil = std::min(period_max_samples, bins + 1.0);
                 const size_t rows_eval = usable_ffa_rows(rows, bins, period_ceil);
 
-                octave.transform_specs.push_back(
-                    TransformSpec{bins, rows, rows_eval, total_periods_}
-                );
+                octave.transform_specs.push_back(TransformSpec{
+                    bins, rows, rows_eval, total_periods_});
                 total_periods_ += rows_eval;
             }
 
@@ -209,22 +203,22 @@ class PeriodogramPlan {
     size_t max_samples() const { return max_samples_; }
 
   private:
-    PeriodogramConfig config_; ///< Validated input search parameters.
+    PeriodogramConfig config_;        ///< Validated input search parameters.
     std::vector<OctaveSpec> octaves_; ///< Ordered downsampling and transform schedule.
-    size_t total_periods_ = 0; ///< Total number of emitted period trials.
+    size_t total_periods_ = 0;        ///< Total number of emitted period trials.
     size_t max_samples_ = 0; ///< Maximum downsampled sample count across octaves.
 };
 
 /**
  * Views of the input and output arrays for the periodogram computation.
  * Array sizes are stored in PeriodogramPlan.
-*/
+ */
 struct PeriodogramArraysView {
-    const float* data;    ///< Pointer to the input time-series data.
-    const size_t* widths; ///< Array of trial pulse widths.
-    double* periods;      ///< Output array for trial periods.
-    uint32_t* foldbins;   ///< Output array for fold bins.
-    float* snr;           ///< Output array for signal-to-noise ratios.
+    const float *data;    ///< Pointer to the input time-series data.
+    const size_t *widths; ///< Array of trial pulse widths.
+    double *periods;      ///< Output array for trial periods.
+    uint32_t *foldbins;   ///< Output array for fold bins.
+    float *snr;           ///< Output array for signal-to-noise ratios.
 };
 
 /**
@@ -232,16 +226,13 @@ struct PeriodogramArraysView {
  */
 struct PeriodogramWorkspace {
     explicit PeriodogramWorkspace(size_t size)
-        : downsample(new float[size]),
-          transform_temp(new float[size]),
+        : downsample(new float[size]), transform_temp(new float[size]),
           transform_output(new float[size]) {}
 
     std::unique_ptr<float[]> downsample;
     std::unique_ptr<float[]> transform_temp;
     std::unique_ptr<float[]> transform_output;
 };
-
-
 
 void process_octave(
     const PeriodogramPlan &plan,
@@ -299,9 +290,7 @@ void process_octave(
  * @throws std::invalid_argument If `max_threads` is zero.
  */
 void compute_periodogram(
-    const PeriodogramPlan &plan,
-    PeriodogramArraysView arrays,
-    size_t max_threads
+    const PeriodogramPlan &plan, PeriodogramArraysView arrays, size_t max_threads
 ) {
     check_arg(max_threads > 0, "num_threads must be > 0");
 
@@ -329,7 +318,6 @@ void compute_periodogram(
     for (auto &future : futures)
         future.get();
 }
-
 
 } // namespace riptide
 

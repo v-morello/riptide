@@ -141,8 +141,7 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
     size_t num_widths = widths.size();
 
     const riptide::PeriodogramPlan plan(riptide::PeriodogramConfig{
-        size, tsamp, period_min, period_max, bins_min, bins_max, num_widths
-    });
+        size, tsamp, period_min, period_max, bins_min, bins_max, num_widths});
     const size_t length = plan.total_periods();
 
     auto periods = new_cstyle_array<double>({length});
@@ -154,8 +153,7 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
         widths.data(0),
         periods.mutable_data(0),
         foldbins.mutable_data(0),
-        snrs.mutable_data(0)
-    };
+        snrs.mutable_data(0)};
     {
         py::gil_scoped_release release;
         riptide::compute_periodogram(plan, arrays, num_threads);
