@@ -146,7 +146,22 @@ py::array_t<float> running_median(py::array_t<float> arr_x, size_t width) {
 }
 
 PYBIND11_MODULE(libcpp, m) {
-    m.def("ffa2", &ffa2, "FFA transform a 2D input array");
+    m.def(
+        "ffa2",
+        &ffa2,
+        py::arg("data"),
+        "Compute the Fast Folding Algorithm transform.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "data : ndarray, shape (n_rows, n_bins)\n"
+        "    Two-dimensional input array. Data must be C-contiguous.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "transform : ndarray, shape (n_rows, n_bins), dtype float32\n"
+        "    FFA transform of the input array."
+    );
 
     m.def(
         "snr2",
@@ -180,7 +195,22 @@ PYBIND11_MODULE(libcpp, m) {
         &downsample,
         py::arg("data"),
         py::arg("factor"),
-        "Downsample data by a real-valued factor"
+        "Downsample a time series by a real-valued factor.\n"
+        "\n"
+        "Each output value is the weighted sum of the input samples covered by "
+        "one output interval.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "data : ndarray, shape (n_samples,)\n"
+        "    One-dimensional input time series. Data must be C-contiguous.\n"
+        "factor : float\n"
+        "    Downsampling factor. Must satisfy ``1 < factor <= data.size``.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "out : ndarray, shape (floor(n_samples / factor),), dtype float32\n"
+        "    Downsampled time series."
     );
 
     m.def(
@@ -236,9 +266,46 @@ PYBIND11_MODULE(libcpp, m) {
         py::arg("bins_min"),
         py::arg("bins_max"),
         py::arg("num_threads") = 1,
-        "Compute the periodogram of a time series. Returns a 3-tuple of "
-        "arrays: trial periods, number of phase bins, S/N. ``num_threads`` "
-        "sets the maximum number of workers assigned to downsampling octaves."
+        "Compute an FFA periodogram for a time series.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "data : ndarray, shape (n_samples,)\n"
+        "    One-dimensional input time series. Data must be C-contiguous.\n"
+        "tsamp : float\n"
+        "    Sampling interval in seconds; must be positive.\n"
+        "widths : ndarray, shape (n_widths,)\n"
+        "    Integer trial boxcar widths in phase bins. Each width must be "
+        "positive and smaller than ``bins_min``.\n"
+        "period_min : float\n"
+        "    Minimum trial period in seconds. Must be positive and at least "
+        "``tsamp * bins_min``.\n"
+        "period_max : float\n"
+        "    Maximum trial period in seconds. Must be greater than "
+        "``period_min``.\n"
+        "bins_min : int\n"
+        "    Minimum number of phase bins; must be greater than 1.\n"
+        "bins_max : int\n"
+        "    Maximum number of phase bins; must be greater than or equal to "
+        "``bins_min``.\n"
+        "num_threads : int, optional\n"
+        "    Maximum number of workers used for downsampling octaves. Must be "
+        "positive. The default is 1.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "periods : ndarray, shape (n_periods,), dtype float64\n"
+        "    Trial periods in seconds.\n"
+        "foldbins : ndarray, shape (n_periods,), dtype uint32\n"
+        "    Number of phase bins associated with each trial period.\n"
+        "snrs : ndarray, shape (n_periods, n_widths), dtype float32\n"
+        "    Signal-to-noise values for each trial period and width.\n"
+        "\n"
+        "Raises\n"
+        "------\n"
+        "ValueError\n"
+        "    If a search parameter is invalid or an input array is not "
+        "C-contiguous."
     );
 
     m.def(
@@ -246,12 +313,28 @@ PYBIND11_MODULE(libcpp, m) {
         &running_median,
         py::arg("data"),
         py::arg("width"),
-        "Calculate the running median of a 1D array with a median window of "
-        "'width' elements.\n"
-        "The data must be contiguous in memory, and width must be an odd "
-        "number smaller than the input length.\n"
-        "Throws std::invalid argument if any of the above conditions are not "
-        "met."
+        "Compute the centered running median of a one-dimensional array.\n"
+        "\n"
+        "The input is extended at both ends by repeating its edge values.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "data : ndarray, shape (n_samples,)\n"
+        "    One-dimensional input array. Data must be C-contiguous.\n"
+        "width : int\n"
+        "    Median window width. Must be odd and smaller than the input "
+        "length.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "median : ndarray, shape (n_samples,), dtype float32\n"
+        "    Running median of the input data.\n"
+        "\n"
+        "Raises\n"
+        "------\n"
+        "ValueError\n"
+        "    If ``width`` is even, ``width`` is not smaller than the input "
+        "length, or the input is not C-contiguous."
     );
 
 } // PYBIND11_MODULE
