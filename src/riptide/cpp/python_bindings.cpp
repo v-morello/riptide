@@ -1,14 +1,13 @@
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 
-#include <algorithm>
+#include <cstdint>
 #include <initializer_list>
-#include <limits>
 #include <memory>
 #include <stdexcept>
+#include <tuple>
 
 #include "downsample.hpp"
-#include "kernels.hpp"
 #include "periodogram.hpp"
 #include "running_median.hpp"
 #include "snr.hpp"
@@ -31,33 +30,6 @@ template <typename T> void assert_c_contiguous(py::array_t<T> arr) {
     if (!b) {
         throw std::invalid_argument("Input numpy array must be contiguous in memory");
     }
-}
-
-py::array_t<float> rollback(py::array_t<float> arr_x, size_t shift) {
-    assert_c_contiguous(arr_x);
-    auto x = arr_x.unchecked<1>();
-    const size_t size = x.size();
-    auto arr_output = new_cstyle_array<float>({size});
-    riptide::rollback(x.data(0), size, shift, arr_output.mutable_data(0));
-    return arr_output;
-}
-
-py::array_t<float>
-fused_rollback_add(py::array_t<float> arr_x, py::array_t<float> arr_y, size_t shift) {
-    if (arr_x.size() != arr_y.size()) {
-        throw std::invalid_argument("Arrays must have the same number of elements");
-    }
-    assert_c_contiguous(arr_x);
-    assert_c_contiguous(arr_y);
-
-    auto x = arr_x.unchecked<1>();
-    auto y = arr_y.unchecked<1>();
-    const size_t size = x.size();
-    auto arr_output = new_cstyle_array<float>({size});
-    riptide::fused_rollback_add(
-        x.data(0), y.data(0), size, shift, arr_output.mutable_data(0)
-    );
-    return arr_output;
 }
 
 py::array_t<float> ffa2(py::array_t<float> arr_input) {

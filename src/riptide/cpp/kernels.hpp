@@ -3,7 +3,7 @@
 
 #include <algorithm>
 #include <cstddef> // size_t
-#include <cstring>
+#include <functional>
 
 namespace riptide {
 
@@ -32,19 +32,6 @@ void fused_rollback_add(
     const size_t q = size - p;
     add(x, y + p, q, z);
     add(x + q, y, p, z + q);
-}
-
-/*
-Rotate x backwards by shift elements and stored the result in out. shift must be
-positive. In numpy that would equivalent to: out = roll(x, -shift)
-*/
-void rollback(
-    const float *__restrict__ x, size_t size, size_t shift, float *__restrict__ out
-) {
-    const size_t p = shift % size;
-    const size_t q = size - p;
-    std::copy_n(x + p, q, out);
-    std::copy_n(x, p, out + q);
 }
 
 // out = x + a
