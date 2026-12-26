@@ -57,23 +57,9 @@ void merge_and_snr(
         const float *y = ttail + t * cols;
 
         // Get the merged row prefix sum
-        const float profile_sum = fused_rollback_add_prefix_sum(
-            x, y, cols, shift, cpfsum
+        const float profile_sum = fused_rollback_add_circular_prefix_sum(
+            x, y, cols, shift, fast_snr.width_max(), cpfsum
         );
-
-        // Circularly extend the prefix sum to cover the range needed for SNR
-        // computation.
-        const size_t nsum = cols + fast_snr.width_max();
-        const size_t wraps = nsum / cols;
-        const size_t remainder = nsum % cols;
-        for (size_t i = 1; i < wraps; ++i) {
-            const float offset = i * profile_sum;
-            for (size_t c = 0; c < cols; ++c)
-                cpfsum[i * cols + c] = cpfsum[c] + offset;
-        }
-        const float offset = wraps * profile_sum;
-        for (size_t c = 0; c < remainder; ++c)
-            cpfsum[wraps * cols + c] = cpfsum[c] + offset;
 
         snr_from_prefix(cpfsum, cols, fast_snr, snr);
         snr += fast_snr.num_widths();
@@ -128,7 +114,7 @@ void transform_and_snr(
     float cpfsum[cols + fast_snr.width_max()];
 
     if (rows == 1) {
-        circular_prefix_sum(input, cols, cols + fast_snr.width_max(), cpfsum);
+        circular_prefix_sum(input, cols, fast_snr.width_max(), cpfsum);
         snr_from_prefix(cpfsum, cols, fast_snr, snr);
         return;
     }
@@ -149,8 +135,16 @@ void transform_and_snr(
         input + tail_offset, tail_rows, cols, out + tail_offset, temp + tail_offset
     );
     merge_and_snr(
-        temp, head_rows, temp + tail_offset, tail_rows, rows, rows_eval, cols,
-        fast_snr, snr, cpfsum
+        temp,
+        head_rows,
+        temp + tail_offset,
+        tail_rows,
+        rows,
+        rows_eval,
+        cols,
+        fast_snr,
+        snr,
+        cpfsum
     );
 }
 

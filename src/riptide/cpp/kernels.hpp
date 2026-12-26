@@ -33,23 +33,27 @@ void fused_rollback_add(
 
 /**
  * Compute the fused rollback addition of hrow and trow with a given shift,
- * storing the cumulative sum in prefix_sum. Returns the final accumulated sum.
+ * storing the cumulative sum in cpfsum. Returns the sum of the merged row.
  *
  * @tparam T Element type.
  * @param hrow Input array representing the head row.
  * @param trow Input array representing the tail row.
  * @param size Size of the input arrays.
  * @param shift Number of elements to roll trow backwards.
- * @param prefix_sum Output array for the cumulative sum.
- * @return The final accumulated sum.
+ * @param margin Additional elements beyond size to compute the circular prefix sum.
+ *               Must be in range [0, size).
+ * @param cpfsum Output array for the circular prefix sum of the merged row,
+ *               with at least size + margin elements.
+ * @return The sum of the merged row.
  */
 template <typename T>
-T fused_rollback_add_prefix_sum(
+T fused_rollback_add_circular_prefix_sum(
     const T *__restrict__ hrow,
     const T *__restrict__ trow,
     size_t size,
     size_t shift,
-    T *__restrict__ prefix_sum
+    size_t margin,
+    T *__restrict__ cpfsum
 ) {
     const size_t p = shift < size ? shift : shift % size;
     const size_t q = size - p;
@@ -57,13 +61,18 @@ T fused_rollback_add_prefix_sum(
 
     for (size_t c = 0; c < q; ++c) {
         acc += hrow[c] + trow[c + p];
-        prefix_sum[c] = acc;
+        cpfsum[c] = acc;
     }
 
     for (size_t c = q; c < size; ++c) {
         acc += hrow[c] + trow[c - q];
-        prefix_sum[c] = acc;
+        cpfsum[c] = acc;
     }
+
+    // Extend the prefix sum circularly for the margin elements
+    std::transform(cpfsum, cpfsum + margin, cpfsum + size, [acc](float val) {
+        return val + acc;
+    });
 
     return acc;
 }
