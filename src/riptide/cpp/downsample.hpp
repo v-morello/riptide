@@ -11,13 +11,14 @@
 
 namespace riptide {
 
-// Check that 1 < f <= size; throw std::invalid_argument if that is not the case
+/** Validate that `f` satisfies `1 < f <= size`; throw if it does not. */
 void check_downsampling_factor(size_t size, double f) {
     bool valid = (f > 1.0) & (f <= size);
     if (!valid)
         throw std::invalid_argument("Downsampling factor must verify: 1 < f <= size");
 }
 
+/** Validate inputs for noise-moment calculations; throw if they are invalid. */
 void check_downsampled_noise_moments_inputs(size_t num_samples, double factor) {
     if (num_samples == 0)
         throw std::invalid_argument("num_samples must be > 0");
@@ -25,10 +26,7 @@ void check_downsampled_noise_moments_inputs(size_t num_samples, double factor) {
         throw std::invalid_argument("factor must satisfy 1 <= factor <= num_samples");
 }
 
-/*
-Number of samples in a time series after it has been downsampled by a
-real-valued factor f
-*/
+/** Return the output sample count for a real-valued downsampling factor. */
 size_t downsampled_size(size_t num_samples, double f) {
     return std::floor(num_samples / f);
 }
@@ -139,10 +137,14 @@ downsampled_noise_moments_exact(size_t num_samples, double f) {
     return std::make_tuple(noisevar_sum / num_outputs, noisecov1_sum / num_outputs);
 }
 
-/*
-Downsample input array by a real-valued factor. Output must have capacity for
-floor(size / f) elements
-*/
+/**
+ * Downsample an input array by a real-valued factor.
+ *
+ * @param in Input array with `size` samples.
+ * @param size Number of input samples.
+ * @param f Downsampling factor; must satisfy `1 < f <= size`.
+ * @param out Output buffer with capacity for `floor(size / f)` samples.
+ */
 void downsample(
     const float *__restrict__ in, size_t size, double f, float *__restrict__ out
 ) {

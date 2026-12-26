@@ -7,7 +7,7 @@
 
 namespace riptide {
 
-/* Add x with y, and store the result in z */
+/** Add `x` and `y` elementwise, storing the result in `z`. */
 void add(
     const float *__restrict__ x,
     const float *__restrict__ y,
@@ -17,11 +17,7 @@ void add(
     std::transform(x, x + size, y, z, std::plus<float>());
 }
 
-/*
-Add x with y rolled by shift elements to the LEFT, and store the result in z.
-shift must be positive. In numpy that would equivalent to: z = x + roll(y,
--shift)
-*/
+/** Add `x` and `y` rolled left by `shift` elements, storing the result in `z`. */
 void fused_rollback_add(
     const float *__restrict__ x,
     const float *__restrict__ y,
@@ -35,14 +31,14 @@ void fused_rollback_add(
     add(x + q, y, p, z + q);
 }
 
-// out = x + a
+/** Add scalar `a` to each element of `x`, storing the result in `out`. */
 void add_scalar(
     const float *__restrict__ x, size_t size, const float a, float *__restrict__ out
 ) {
     std::transform(x, x + size, out, [a](float xi) { return xi + a; });
 }
 
-// max(x[i] - y[i])
+/** Return the maximum elementwise difference `x[i] - y[i]`. */
 float diff_max(
     const float *__restrict__ x, const float *__restrict__ y, std::size_t size
 ) {
@@ -53,18 +49,14 @@ float diff_max(
     return result;
 }
 
-/*
-size is the size of the input array x, while nsum is the length of the prefix
-summation. out will be filled with the prefix sum of x as if its elements were
-circularly repeating beyond its size.
-
-out[0] = x[0]
-out[1] = x[0] + x[1]
-...
-out[size-1] = x[0] + x[1] + ... + x[size-1]
-out[size] = x[0] + x[1] + ... + x[size-1] + x[0]
-...
-*/
+/**
+ * Calculate a prefix sum while treating the input as circularly repeating.
+ *
+ * @param x Input array with `size` elements.
+ * @param size Number of input elements.
+ * @param nsum Number of prefix-sum elements to calculate.
+ * @param out Output buffer with capacity for `nsum` elements.
+ */
 void circular_prefix_sum(
     const float *__restrict__ x, size_t size, size_t nsum, float *__restrict__ out
 ) {

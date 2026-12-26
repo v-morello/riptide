@@ -8,6 +8,7 @@
 
 namespace riptide {
 
+/** Merge head and tail transforms into the output rows. */
 void merge(
     const float *thead,
     size_t thead_rows,
@@ -31,8 +32,15 @@ void merge(
 }
 
 /**
- * Transform a contiguous row-major matrix using caller-provided buffers.
- * input, temp, and out each hold rows * cols elements and must not overlap.
+ * Apply the Fast Folding Algorithm transform to a row-major matrix.
+ *
+ * @param input Input matrix containing `rows * cols` elements.
+ * @param rows Number of input rows.
+ * @param cols Number of columns per row.
+ * @param temp Temporary buffer with capacity for `rows * cols` elements.
+ * @param out Output buffer with capacity for `rows * cols` elements.
+ *
+ * The input, temporary, and output buffers must not overlap.
  */
 void transform(const float *input, size_t rows, size_t cols, float *temp, float *out) {
     if (rows == 2) {

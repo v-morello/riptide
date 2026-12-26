@@ -10,6 +10,7 @@
 
 namespace riptide {
 
+/** Validate the noise variance and lag-1 covariance. */
 void check_noise_moments(double noisevar, double noisecov1) {
     if (!(noisevar > 0.0))
         throw std::invalid_argument("noisevar must be > 0");
@@ -18,8 +19,7 @@ void check_noise_moments(double noisevar, double noisecov1) {
         throw std::invalid_argument("noisecov1 must be >= 0");
 }
 
-// Check that all trial widths are > 0 and < bins; throw std::invalid_argument
-// if that is not the case
+/** Validate that every trial width is in `(0, bins)`; throw if not. */
 void check_trial_widths(const size_t *widths, size_t num_widths, size_t bins) {
     bool b = std::all_of(widths, widths + num_widths, [bins](size_t w) {
         return (w > 0) & (w < bins);
@@ -29,7 +29,7 @@ void check_trial_widths(const size_t *widths, size_t num_widths, size_t bins) {
         throw std::invalid_argument("trial widths must be all > 0 and < columns");
 }
 
-// Carries precomputed S/N normalisation factors for multiple trial widths
+/** Precomputed S/N normalization factors for multiple trial widths. */
 class FastSnr {
   public:
     /**
@@ -80,7 +80,7 @@ class FastSnr {
     size_t width_max() const { return width_max_; }
 
   private:
-    // boxcar baseline values (negative)// boxcar baseline values (negative)
+    // boxcar baseline values (negative)
     std::vector<float> b_;
 
     // boxcar height plus baseline values

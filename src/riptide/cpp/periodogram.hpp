@@ -234,6 +234,7 @@ struct PeriodogramWorkspace {
     std::unique_ptr<float[]> transform_output;
 };
 
+/** Execute one downsampling octave and write its periodogram rows. */
 void process_octave(
     const PeriodogramPlan &plan,
     const OctaveSpec &octave,
