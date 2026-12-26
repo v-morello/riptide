@@ -9,9 +9,8 @@
 
 namespace riptide {
 
-template <typename T>
-size_t partition(T *__restrict__ data, size_t start, size_t end, size_t ipiv) {
-    const T pivot = data[ipiv];
+size_t partition(float *__restrict__ data, size_t start, size_t end, size_t ipiv) {
+    const float pivot = data[ipiv];
 
     // Temporarily place pivot at the end
     std::swap(data[ipiv], data[end]);
@@ -31,8 +30,7 @@ size_t partition(T *__restrict__ data, size_t start, size_t end, size_t ipiv) {
 }
 
 // Find the n-th element in data between indices start and end (inclusive)
-template <typename T>
-T nth_element(T *__restrict__ data, size_t start, size_t end, size_t n) {
+float nth_element(float *__restrict__ data, size_t start, size_t end, size_t n) {
     if (start == end)
         return data[start];
 
@@ -49,18 +47,18 @@ T nth_element(T *__restrict__ data, size_t start, size_t end, size_t n) {
         return nth_element(data, start, j - 1, n);
 }
 
-template <typename T> class RunningMedian {
+class RunningMedian {
   private:
     const size_t width;
 
     // Ring buffer
-    std::vector<T> ring;
+    std::vector<float> ring;
     size_t writepos;
 
     // Temporary buffer for locating median
-    std::vector<T> buffer;
+    std::vector<float> buffer;
 
-    void ringbuf_push(T val) {
+    void ringbuf_push(float val) {
         ring[writepos] = val;
         ++writepos;
         if (writepos >= width)
@@ -71,7 +69,7 @@ template <typename T> class RunningMedian {
     RunningMedian(size_t width)
         : width(width), ring(width), writepos(0), buffer(width) {}
 
-    T push(T val) {
+    float push(float val) {
         // insert new value into ring buffer
         ringbuf_push(val);
 
@@ -79,14 +77,13 @@ template <typename T> class RunningMedian {
         std::copy(ring.begin(), ring.end(), buffer.begin());
 
         // return new median
-        return nth_element<T>(buffer.data(), 0, width - 1, width / 2);
+        return nth_element(buffer.data(), 0, width - 1, width / 2);
     }
 
 }; // RunningMedian
 
-template <typename T>
 void running_median(
-    const T *__restrict__ data, size_t size, size_t width, T *__restrict__ out
+    const float *__restrict__ data, size_t size, size_t width, float *__restrict__ out
 ) {
     if (!(width % 2))
         throw std::invalid_argument("width must be an odd number");
@@ -95,7 +92,7 @@ void running_median(
         throw std::invalid_argument("width must be < size");
 
     const size_t half = width / 2;
-    auto rmed = RunningMedian<T>(width);
+    auto rmed = RunningMedian(width);
 
     // Initialize by pushing:
     // * 'half' copies of data[0]

@@ -8,15 +8,14 @@
 
 namespace riptide {
 
-template <typename T>
 void merge(
-    const T *thead,
+    const float *thead,
     size_t thead_rows,
-    const T *ttail,
+    const float *ttail,
     size_t ttail_rows,
     size_t rows,
     size_t cols,
-    T *out
+    float *out
 ) {
     const float kh = (thead_rows - 1.0f) / (rows - 1.0f);
     const float kt = (ttail_rows - 1.0f) / (rows - 1.0f);
@@ -35,8 +34,7 @@ void merge(
  * Transform a contiguous row-major matrix using caller-provided buffers.
  * input, temp, and out each hold rows * cols elements and must not overlap.
  */
-template <typename T>
-void transform(const T *input, size_t rows, size_t cols, T *temp, T *out) {
+void transform(const float *input, size_t rows, size_t cols, float *temp, float *out) {
     if (rows == 2) {
         add(input, input + cols, cols, out);
         fused_rollback_add(input, input + cols, cols, 1, out + cols);

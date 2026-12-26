@@ -8,11 +8,13 @@
 namespace riptide {
 
 /* Add x with y, and store the result in z */
-template <typename T>
 void add(
-    const T *__restrict__ x, const T *__restrict__ y, size_t size, T *__restrict__ z
+    const float *__restrict__ x,
+    const float *__restrict__ y,
+    size_t size,
+    float *__restrict__ z
 ) {
-    std::transform(x, x + size, y, z, std::plus<T>());
+    std::transform(x, x + size, y, z, std::plus<float>());
 }
 
 /*
@@ -20,13 +22,12 @@ Add x with y rolled by shift elements to the LEFT, and store the result in z.
 shift must be positive. In numpy that would equivalent to: z = x + roll(y,
 -shift)
 */
-template <typename T>
 void fused_rollback_add(
-    const T *__restrict__ x,
-    const T *__restrict__ y,
+    const float *__restrict__ x,
+    const float *__restrict__ y,
     size_t size,
     size_t shift,
-    T *__restrict__ z
+    float *__restrict__ z
 ) {
     const size_t p = shift < size ? shift : shift % size;
     const size_t q = size - p;

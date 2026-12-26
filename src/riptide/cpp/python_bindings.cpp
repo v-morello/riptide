@@ -141,7 +141,7 @@ py::array_t<float> running_median(py::array_t<float> arr_x, size_t width) {
 
     auto output = new_cstyle_array<float>({size});
 
-    riptide::running_median<float>(x.data(0), size, width, output.mutable_data(0));
+    riptide::running_median(x.data(0), size, width, output.mutable_data(0));
     return output;
 }
 
