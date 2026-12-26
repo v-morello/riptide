@@ -52,39 +52,25 @@ float diff_max(
 /**
  * Calculate a prefix sum while treating the input as circularly repeating.
  *
- * @param x Input array with `size` elements.
+ * @param data Input array with `size` elements.
  * @param size Number of input elements.
- * @param nsum Number of prefix-sum elements to calculate.
- * @param out Output buffer with capacity for `nsum` elements.
+ * @param margin Number of additional elements to calculate beyond the input size.
+ *               Must be < `size`.
+ * @param out Output buffer with capacity for `size + margin` elements.
+ * @return Sum of the input data elements.
  */
-void circular_prefix_sum(
-    const float *__restrict__ x, size_t size, size_t nsum, float *__restrict__ out
+float circular_prefix_sum(
+    const float *__restrict__ data, size_t size, size_t margin, float *__restrict__ out
 ) {
-    // IMPORTANT: use a double precision accumulator
     double acc = 0;
-    const size_t jmax = std::min(size, nsum);
-
-    for (size_t j = 0; j < jmax; ++j) {
-        acc += x[j];
-        out[j] = acc;
+    for (size_t i = 0; i < size; ++i) {
+        acc += data[i];
+        out[i] = acc;
     }
 
-    if (nsum <= size)
-        return;
-
-    // We can now cast back the input sum to float, which results in faster
-    // code and costs almost no numerical precision
-    const float sumx = acc;
-    const size_t q = nsum / size; // number of full summation wraps
-    const size_t r = nsum % size; // additional elements to sum beyond last full wrap
-
-    // We have already done a full summation wrap at this point,
-    // hence starting at i = 1
-    for (size_t i = 1; i < q; ++i)
-        add_scalar(out, size, i * sumx, out + i * size);
-
-    // Last incomplete wrap
-    add_scalar(out, r, q * sumx, out + q * size);
+    const float data_sum = acc;
+    add_scalar(out, margin, data_sum, out + size);
+    return data_sum;
 }
 
 } // namespace riptide

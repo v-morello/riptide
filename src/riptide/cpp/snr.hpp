@@ -128,7 +128,7 @@ void snr2(
         const size_t width_max = fast_snr.width_max();
         const float *profile = input + i * cols;
         float cpfsum[cols + width_max];
-        circular_prefix_sum(profile, cols, cols + width_max, cpfsum);
+        circular_prefix_sum(profile, cols, width_max, cpfsum);
         const float profile_sum = cpfsum[cols - 1];
 
         for (size_t iw = 0; iw < fast_snr.num_widths(); ++iw) {
