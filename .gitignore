@@ -4,6 +4,7 @@ build
 .nox
 .vscode
 .coverage
+.benchmarks
 __pycache__
 .mypy_cache
 docs/_build
