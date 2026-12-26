@@ -31,6 +31,56 @@ void fused_rollback_add(
     add(x + q, y, p, z + q);
 }
 
+/**
+ * Compute the fused rollback addition of hrow and trow with a given shift,
+ * storing the cumulative sum in prefix_sum. Returns the final accumulated sum.
+ *
+ * @tparam T Element type.
+ * @param hrow Input array representing the head row.
+ * @param trow Input array representing the tail row.
+ * @param size Size of the input arrays.
+ * @param shift Number of elements to roll trow backwards.
+ * @param prefix_sum Output array for the cumulative sum.
+ * @return The final accumulated sum.
+ */
+template <typename T>
+T fused_rollback_add_prefix_sum(
+    const T *__restrict__ hrow,
+    const T *__restrict__ trow,
+    size_t size,
+    size_t shift,
+    T *__restrict__ prefix_sum
+) {
+    const size_t p = shift < size ? shift : shift % size;
+    const size_t q = size - p;
+    double acc = 0;
+
+    for (size_t c = 0; c < q; ++c) {
+        acc += hrow[c] + trow[c + p];
+        prefix_sum[c] = acc;
+    }
+
+    for (size_t c = q; c < size; ++c) {
+        acc += hrow[c] + trow[c - q];
+        prefix_sum[c] = acc;
+    }
+
+    return acc;
+}
+
+/*
+Rotate x backwards by shift elements and stored the result in out. shift must be
+positive. In numpy that would equivalent to: out = roll(x, -shift)
+*/
+void rollback(
+    const float *__restrict__ x, size_t size, size_t shift, float *__restrict__ out
+) {
+    const size_t p = shift % size;
+    const size_t q = size - p;
+    std::copy_n(x + p, q, out);
+    std::copy_n(x, p, out + q);
+}
+
 /** Add scalar `a` to each element of `x`, storing the result in `out`. */
 void add_scalar(
     const float *__restrict__ x, size_t size, const float a, float *__restrict__ out

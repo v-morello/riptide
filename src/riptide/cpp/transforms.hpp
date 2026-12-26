@@ -55,18 +55,14 @@ void merge_and_snr(
         const size_t q = cols - p;
         const float *x = thead + h * cols;
         const float *y = ttail + t * cols;
-        double acc = 0.0;
 
-        for (size_t c = 0; c < q; ++c) {
-            acc += x[c] + y[c + p];
-            cpfsum[c] = acc;
-        }
-        for (size_t c = q; c < cols; ++c) {
-            acc += x[c] + y[c - q];
-            cpfsum[c] = acc;
-        }
+        // Get the merged row prefix sum
+        const float profile_sum = fused_rollback_add_prefix_sum(
+            x, y, cols, shift, cpfsum
+        );
 
-        const float profile_sum = acc;
+        // Circularly extend the prefix sum to cover the range needed for SNR
+        // computation.
         const size_t nsum = cols + fast_snr.width_max();
         const size_t wraps = nsum / cols;
         const size_t remainder = nsum % cols;
