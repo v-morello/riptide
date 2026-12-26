@@ -57,6 +57,12 @@ rseek -h
 ```
 And you should see the full help of both applications.
 
+## Performance benchmarks
 
+The opt-in periodogram benchmark uses `pytest-benchmark` to measure the C++
+implementation with deterministic input data. Make sure you have the extra `dev`
+dependencies installed. Run it with:
 
-
+```bash
+make pgram-bench
+```

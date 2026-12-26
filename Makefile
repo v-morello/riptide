@@ -50,10 +50,13 @@ help: ## Print this help message
 test: ## Run the unit tests and print a coverage report
 	pytest --cov=src/ --cov-report=term-missing
 
+pgram-bench: ## Run the opt-in C++ periodogram benchmark
+	pytest tests/benchmarks/periodogram_benchmark.py --benchmark-only
+
 ci: ## Run all checks for continuous integration
 	$(MAKE) lint
 	$(MAKE) test
 	$(MAKE) check-sdist
 	$(MAKE) docs
 
-.PHONY: check-sdist docs install install-dev install-docs lint help test ci
+.PHONY: pgram-bench check-sdist docs install install-dev install-docs lint help test ci
