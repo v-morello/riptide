@@ -75,3 +75,12 @@ def test_periodogram_computation_against_reference_data(
     assert np.allclose(
         snrs, ref_snrs, rtol=1e-3, atol=1e-3
     ), "SNRs do not match reference"
+
+
+def test_libcpp_periodogram_raises_value_error_when_num_threads_is_zero():
+    """Reject a zero worker count with ValueError."""
+    data = np.ones(256, dtype=np.float32)
+    widths = np.asarray([1], dtype=np.uintp)
+
+    with pytest.raises(ValueError, match="num_threads must be > 0"):
+        periodogram(data, 0.001, widths, 0.032, 0.064, 32, 40, num_threads=0)
