@@ -254,23 +254,23 @@ void process_octave(
     }
 
     for (const auto &tspec : octave.transform_specs) {
-        transform(
+        FastSnr fast_snr(
+            arrays.widths,
+            num_widths,
+            tspec.bins,
+            tspec.rows * octave.noisevar,
+            tspec.rows * octave.noisecov1
+        );
+
+        transform_and_snr(
             input,
             tspec.rows,
             tspec.bins,
+            tspec.rows_eval,
+            fast_snr,
+            arrays.snr + tspec.output_offset * num_widths,
             workspace.transform_temp.get(),
             workspace.transform_output.get()
-        );
-
-        snr2(
-            workspace.transform_output.get(),
-            tspec.rows_eval,
-            tspec.bins,
-            arrays.widths,
-            num_widths,
-            tspec.rows * octave.noisevar,
-            tspec.rows * octave.noisecov1,
-            arrays.snr + tspec.output_offset * num_widths
         );
 
         for (size_t s = 0; s < tspec.rows_eval; ++s) {

@@ -99,6 +99,29 @@ class FastSnr {
     size_t width_max_;
 };
 
+void snr_from_prefix(
+    const float *cpfsum, size_t cols, const FastSnr &fast_snr, float *out
+) {
+    const float profile_sum = cpfsum[cols - 1];
+
+    for (size_t iw = 0; iw < fast_snr.num_widths(); ++iw) {
+        const size_t width = fast_snr.width(iw);
+        const float dmax = diff_max(cpfsum + width, cpfsum, cols);
+        out[iw] = fast_snr.compute(iw, dmax, profile_sum);
+    }
+}
+
+void snr_row(
+    const float *profile,
+    size_t cols,
+    const FastSnr &fast_snr,
+    float *cpfsum,
+    float *out
+) {
+    circular_prefix_sum(profile, cols, fast_snr.width_max(), cpfsum);
+    snr_from_prefix(cpfsum, cols, fast_snr, out);
+}
+
 /**
  * Compute S/N values for multiple pulse profiles and trial widths.
  *
@@ -128,15 +151,7 @@ void snr2(
         const size_t width_max = fast_snr.width_max();
         const float *profile = input + i * cols;
         float cpfsum[cols + width_max];
-        circular_prefix_sum(profile, cols, width_max, cpfsum);
-        const float profile_sum = cpfsum[cols - 1];
-
-        for (size_t iw = 0; iw < fast_snr.num_widths(); ++iw) {
-            const size_t width = fast_snr.width(iw);
-            const float dmax = diff_max(cpfsum + width, cpfsum, cols);
-            out[iw] = fast_snr.compute(iw, dmax, profile_sum);
-        }
-
+        snr_row(profile, cols, fast_snr, cpfsum, out);
         out += fast_snr.num_widths();
     }
 }
