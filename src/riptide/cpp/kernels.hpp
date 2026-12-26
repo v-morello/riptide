@@ -69,12 +69,14 @@ T fused_rollback_add_circular_prefix_sum(
         cpfsum[c] = acc;
     }
 
+    const float profile_sum = acc;
+
     // Extend the prefix sum circularly for the margin elements
-    std::transform(cpfsum, cpfsum + margin, cpfsum + size, [acc](float val) {
-        return val + acc;
+    std::transform(cpfsum, cpfsum + margin, cpfsum + size, [profile_sum](float val) {
+        return val + profile_sum;
     });
 
-    return acc;
+    return profile_sum;
 }
 
 /*
