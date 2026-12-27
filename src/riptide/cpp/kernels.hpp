@@ -62,15 +62,14 @@ float diff_max(
 float circular_prefix_sum(
     const float *__restrict__ data, size_t size, size_t margin, float *__restrict__ out
 ) {
-    double acc = 0;
+    float acc = 0.0f;
     for (size_t i = 0; i < size; ++i) {
         acc += data[i];
         out[i] = acc;
     }
 
-    const float data_sum = acc;
-    add_scalar(out, margin, data_sum, out + size);
-    return data_sum;
+    add_scalar(out, margin, acc, out + size);
+    return acc;
 }
 
 } // namespace riptide
