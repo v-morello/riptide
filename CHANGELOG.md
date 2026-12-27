@@ -4,11 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Development
+## 0.3.3 - 2026-12-27
+
+Reproducible periodogram benchmark and C++ API cleanup.
 
 ### Added
 
 - Reproducible benchmark of periodogram calculation for multiple configurations, as a function of number of threads. Run via `make pgram-bench`.
+
+### Removed
+
+- Removed the unused `rollback()` and `fused_rollback_add()` Python bindings from `riptide.libcpp`.
 
 ## 0.3.2 - 2026-12-26
 
