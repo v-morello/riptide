@@ -6,7 +6,9 @@
 #include <cmath>
 #include <cstddef> // size_t
 #include <cstdint>
+#include <cstring>
 #include <future>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -165,9 +167,7 @@ class PeriodogramPlan {
             const double period_max_samples = config_.period_max / tau;
             const size_t n = downsampled_size(config_.size, factor);
 
-            // Match the check downsample() performs before calculating moments.
-            if (factor != 1.0)
-                check_downsampling_factor(config_.size, factor);
+            check_downsampling_factor(config_.size, factor);
             const auto [noisevar, noisecov1] =
                 downsampled_noise_moments(config_.size, factor);
 
@@ -238,20 +238,20 @@ struct PeriodogramWorkspace {
 void process_octave(
     const PeriodogramPlan &plan,
     const OctaveSpec &octave,
+    double input_offset,
+    double input_noise_variance,
     PeriodogramArraysView arrays,
     PeriodogramWorkspace &workspace
 ) {
     const size_t num_widths = plan.config().num_widths;
-    const float *input = arrays.data;
-
-    // downsample() requires f > 1, but we still allow searching
-    // the data at their original resolution.
-    if (octave.factor != 1.0) {
-        downsample(
-            arrays.data, plan.config().size, octave.factor, workspace.downsample.get()
-        );
-        input = workspace.downsample.get();
-    }
+    center_and_downsample(
+        arrays.data,
+        plan.config().size,
+        octave.factor,
+        input_offset,
+        workspace.downsample.get()
+    );
+    const float *input = workspace.downsample.get();
 
     for (const auto &tspec : octave.transform_specs) {
         transform(
@@ -268,8 +268,8 @@ void process_octave(
             tspec.bins,
             arrays.widths,
             num_widths,
-            tspec.rows * octave.noisevar,
-            tspec.rows * octave.noisecov1,
+            tspec.rows * (octave.noisevar * input_noise_variance),
+            tspec.rows * (octave.noisecov1 * input_noise_variance),
             arrays.snr + tspec.output_offset * num_widths
         );
 
@@ -288,12 +288,20 @@ void process_octave(
  * @param plan Precomputed search schedule to execute.
  * @param arrays Views of the input and output arrays.
  * @param max_threads Maximum worker count; must be positive.
- * @throws std::invalid_argument If `max_threads` is zero.
+ * @param input_offset Constant input value to subtract before processing.
+ * @param input_noise_variance Variance of the background input noise.
+ * @throws std::invalid_argument If an input statistic is invalid or
+ *                               `max_threads` is zero.
  */
 void compute_periodogram(
-    const PeriodogramPlan &plan, PeriodogramArraysView arrays, size_t max_threads
+    const PeriodogramPlan &plan,
+    PeriodogramArraysView arrays,
+    size_t max_threads,
+    double input_offset = 0.0,
+    double input_noise_variance = 1.0
 ) {
     check_arg(max_threads > 0, "num_threads must be > 0");
+    check_arg(input_noise_variance > 0.0, "input_noise_variance must be > 0");
 
     const auto &octaves = plan.octaves();
     if (octaves.empty())
@@ -304,7 +312,14 @@ void compute_periodogram(
         try {
             PeriodogramWorkspace workspace(plan.max_samples());
             for (size_t i; (i = next++) < octaves.size();)
-                process_octave(plan, octaves[i], arrays, workspace);
+                process_octave(
+                    plan,
+                    octaves[i],
+                    input_offset,
+                    input_noise_variance,
+                    arrays,
+                    workspace
+                );
         } catch (...) {
             next = octaves.size();
             throw;

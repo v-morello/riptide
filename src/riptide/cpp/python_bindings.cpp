@@ -91,7 +91,7 @@ py::array_t<float> downsample(py::array_t<float> arr_x, double f) {
     const size_t outsize = riptide::downsampled_size(size, f);
     auto output = new_cstyle_array<float>({outsize});
 
-    riptide::downsample(x.data(0), size, f, output.mutable_data(0));
+    riptide::center_and_downsample(x.data(0), size, f, 0.0, output.mutable_data(0));
     return output;
 }
 
@@ -103,7 +103,9 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
     double period_max,
     size_t bins_min,
     size_t bins_max,
-    size_t num_threads
+    size_t num_threads,
+    double input_offset,
+    double input_noise_variance
 ) {
     assert_c_contiguous(arr_data);
     assert_c_contiguous(arr_widths);
@@ -128,7 +130,9 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
         snrs.mutable_data(0)};
     {
         py::gil_scoped_release release;
-        riptide::compute_periodogram(plan, arrays, num_threads);
+        riptide::compute_periodogram(
+            plan, arrays, num_threads, input_offset, input_noise_variance
+        );
     }
 
     return std::make_tuple(periods, foldbins, snrs);
@@ -205,7 +209,7 @@ PYBIND11_MODULE(libcpp, m) {
         "data : ndarray, shape (n_samples,)\n"
         "    One-dimensional input time series. Data must be C-contiguous.\n"
         "factor : float\n"
-        "    Downsampling factor. Must satisfy ``1 < factor <= data.size``.\n"
+        "    Downsampling factor. Must satisfy ``1 <= factor <= data.size``.\n"
         "\n"
         "Returns\n"
         "-------\n"
@@ -266,6 +270,8 @@ PYBIND11_MODULE(libcpp, m) {
         py::arg("bins_min"),
         py::arg("bins_max"),
         py::arg("num_threads") = 1,
+        py::arg("input_offset") = 0.0,
+        py::arg("input_noise_variance") = 1.0,
         "Compute an FFA periodogram for a time series.\n"
         "\n"
         "Parameters\n"
@@ -291,6 +297,16 @@ PYBIND11_MODULE(libcpp, m) {
         "num_threads : int, optional\n"
         "    Maximum number of workers used for downsampling octaves. Must be "
         "positive. The default is 1.\n"
+        "input_offset : float, optional\n"
+        "    Constant numerical centering offset, in practice it should be the "
+        "global mean of the input array. Internally subtracted before downsampling "
+        "and FFA transforms. Use the default 0.0 when the input is already centered. "
+        "This value is not checked for finiteness.\n"
+        "input_noise_variance : float, optional\n"
+        "    Residual background noise variance of the input. Scales the S/N noise "
+        "model only; it does not rescale input data. The default is 1.0, "
+        "appropriate for callers that already normalized their data. It must "
+        "compare greater than zero; finiteness is not checked.\n"
         "\n"
         "Returns\n"
         "-------\n"
@@ -305,7 +321,7 @@ PYBIND11_MODULE(libcpp, m) {
         "------\n"
         "ValueError\n"
         "    If a search parameter is invalid or an input array is not "
-        "C-contiguous."
+        "C-contiguous, or if ``input_noise_variance > 0`` is false."
     );
 
     m.def(

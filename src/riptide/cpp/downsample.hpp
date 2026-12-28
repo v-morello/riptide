@@ -11,11 +11,13 @@
 
 namespace riptide {
 
-/** Validate that `f` satisfies `1 < f <= size`; throw if it does not. */
-void check_downsampling_factor(size_t size, double f) {
-    bool valid = (f > 1.0) & (f <= size);
+/** Validate that `factor` satisfies `1 <= factor <= num_samples`. */
+void check_downsampling_factor(size_t num_samples, double factor) {
+    bool valid = (factor >= 1.0) & (factor <= num_samples);
     if (!valid)
-        throw std::invalid_argument("Downsampling factor must verify: 1 < f <= size");
+        throw std::invalid_argument(
+            "Downsampling factor must verify: 1 <= factor <= num_samples"
+        );
 }
 
 /** Validate inputs for noise-moment calculations; throw if they are invalid. */
@@ -138,49 +140,65 @@ downsampled_noise_moments_exact(size_t num_samples, double f) {
 }
 
 /**
- * Downsample an input array by a real-valued factor.
+ * Center and downsample an input array by a real-valued factor.
  *
- * @param in Input array with `size` samples.
- * @param size Number of input samples.
- * @param f Downsampling factor; must satisfy `1 < f <= size`.
- * @param out Output buffer with capacity for `floor(size / f)` samples.
+ * @param input Input array with `num_samples` samples.
+ * @param num_samples Number of input samples.
+ * @param factor Downsampling factor; must satisfy `1 <= factor <= num_samples`.
+ * @param input_offset Constant input value to subtract from each sample.
+ * @param output Output buffer with capacity for
+ *               `floor(num_samples / factor)` samples.
  */
-void downsample(
-    const float *__restrict__ in, size_t size, double f, float *__restrict__ out
+void center_and_downsample(
+    const float *__restrict__ input,
+    size_t num_samples,
+    double factor,
+    double input_offset,
+    float *__restrict__ output
 ) {
-    check_downsampling_factor(size, f);
+    check_downsampling_factor(num_samples, factor);
 
-    // N = number of input samples
     // n = number of valid output samples
-    const size_t N = size;
-    const size_t n = downsampled_size(N, f);
+    const size_t n = downsampled_size(num_samples, factor);
+    const float offset = static_cast<float>(input_offset);
+    const auto centered_sample = [input, offset](size_t i) {
+        return input[i] - offset;
+    };
+
+    // Just center if no downsampling is needed
+    if (factor == 1.0) {
+        for (size_t i = 0; i < n; ++i)
+            output[i] = centered_sample(i);
+        return;
+    }
+
+    // Input weights for a sample sum to 'factor'
+    const float output_offset = offset * factor;
 
     // k = output sample index
     for (size_t k = 0; k < n; ++k) {
         // minimum and maximum x-coordinate (real-valued)
         // of the input data range required to compute output sample k
-        const double start = k * f;
-        const double end = start + f;
+        const double start = k * factor;
+        const double end = start + factor;
 
         // minimum (inclusive) and maximum (inclusive)
         // input sample indices that must be read to compute output sample k
         const size_t imin = std::floor(start);
         // NOTE: floor() is OK in imax calculation because an integral right edge
-        // can contribute a final sample with zero weight. When f divides size,
-        // the last output has end = N, so imax must be clipped to N - 1.
-        const size_t imax = std::min(std::floor(end), N - 1.0);
+        // can contribute a final sample with zero weight. When factor divides
+        // num_samples, the last output has end = num_samples, so imax must be
+        // clipped to num_samples - 1.
+        const size_t imax = std::min(std::floor(end), num_samples - 1.0);
 
         // Weights to be applied to samples imin and imax
         // Other input samples are weighted by 1
-        const float wmin = (imin + 1) - start; // ceil(k*f) - k*f
-        const float wmax = end - imax;         // (k+1)*f - floor((k+1)*f)
+        const float wmin = (imin + 1) - start; // ceil(k*factor) - k*factor
+        const float wmax = end - imax;         // (k+1)*factor - floor((k+1)*factor)
 
-        float acc = wmin * in[imin];
-        for (size_t i = imin + 1; i < imax; ++i)
-            acc += in[i];
-        acc += wmax * in[imax];
-
-        out[k] = acc;
+        output[k] =
+            std::accumulate(&input[imin + 1], &input[imax], wmin * input[imin]) +
+            wmax * input[imax] - output_offset;
     }
 }
 
