@@ -176,17 +176,18 @@ inline void merge4(
  * Radix-4 version of `transform`, with the same arguments and buffer
  * requirements.
  *
- * @param cutoff Subtrees with at most this many elements use the radix-2
- * `transform`. Tune it to your cache size; 0 means radix-4 wherever possible.
+ * @param cutoff inputs with at most this many elements use the radix-2
+ * `transform`. Tuned to the typical L2 cache size of 1 MB.
  */
 inline void transform_radix4(
     const float *input,
     size_t rows,
     size_t cols,
     float *temp,
-    float *out
+    float *out,
+    size_t cutoff = size_t(262144)
 ) {
-    if (rows < 4) {
+    if (rows < 4 || rows * cols <= cutoff) {
         transform(input, rows, cols, temp, out);
         return;
     }
