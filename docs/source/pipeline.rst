@@ -243,9 +243,13 @@ The ``name`` attribute is only for logging purposes and can be set to anything.
 Peak clustering and harmonic flagging
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-These parameters control how the many periodogram peaks found during the search across all DM trials are clustered into candidates, and how the candidates deemed to be a harmonic of another are removed. 
-They should be left to their default values unless there is a good reason to. The default parameters for harmonic flagging are conservative; 
-they should very rarely flag a real pulsar as a harmonic of a brighter RFI instance.
+The pipeline groups peaks across all DM trials into clusters and, by default, tests
+whether each cluster is a harmonic of a brighter one. The default thresholds are
+conservative and should rarely flag a real pulsar as a harmonic of brighter RFI.
+
+For searches with many clusters, set ``harmonic_flagging.enable`` to ``False`` to
+skip the pairwise tests. The pipeline still ranks clusters by S/N. No clusters
+are flagged, so ``candidate_filters.remove_harmonics`` has no effect.
 
 .. code-block:: YAML
 
@@ -263,6 +267,7 @@ they should very rarely flag a real pulsar as a harmonic of a brighter RFI insta
    # NOTE: this is only a flagging operation, the actual *removal* of candidates 
    # flagged as harmonics is entirely optional, see below
    harmonic_flagging:
+      enable: True
       denom_max: 100
       phase_distance_max: 1.0
       dm_distance_max: 3.0
@@ -317,6 +322,6 @@ Once the pipeline finishes, the following data products will be written in the s
 
 * A CSV table of all detected periodogram peaks across all DM trials  
 * A CSV table of clusters, obtained by grouping together peaks with frequencies close to each other  
-* A CSV table of candidates, which will have the same entries as the clusters table, unless you have enabled harmonic filtering in the config file. In this case any cluster that was flagged as a harmonic of another is removed from the final candidate list. 
+* A CSV table of candidates that passed the configured filters. Clusters flagged as harmonics are excluded only when ``candidate_filters.remove_harmonics`` is ``True``.
 * One JSON file per :class:`riptide.Candidate` object, which can be loaded using :func:`riptide.load_json` and plotted / manipulated. These contain header information, a table of peaks associated to the candidate, and a sub-integration plots obtained by folding the DM trial at which they were detected with the highest S/N.
 * One PNG plot per candidate, if the associated option was enabled in the configuration file.

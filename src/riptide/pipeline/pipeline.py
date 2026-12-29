@@ -193,24 +193,29 @@ class Pipeline:
 
     @timing
     def flag_harmonics(self):
-        """Flag clusters that are harmonics of stronger candidates."""
+        """Rank clusters by S/N and optionally flag harmonics of stronger candidates."""
         if not self.clusters:
             log.info("No clusters found: skipping harmonic flagging")
+            return
+
+        clusters_decreasing_snr = sorted(
+            self.clusters, key=lambda c: c.centre.snr, reverse=True
+        )
+
+        # Output tables need cluster ranks even when flagging is disabled.
+        for rank, cl in enumerate(clusters_decreasing_snr):
+            cl.rank = rank
+
+        params = self.config.harmonic_flagging
+        if not params.enable:
+            log.info("Harmonic flagging disabled")
             return
 
         log.info("Flagging harmonics")
         tobs = self.dmiter.tobs_median()
         fmin = self.dmiter.fmin
         fmax = self.dmiter.fmax
-        kwargs = self.config.harmonic_flagging.model_dump()
-
-        clusters_decreasing_snr = sorted(
-            self.clusters, key=lambda c: c.centre.snr, reverse=True
-        )
-
-        # Assign ranks first
-        for rank, cl in enumerate(clusters_decreasing_snr):
-            cl.rank = rank
+        kwargs = params.model_dump(exclude={"enable"})
 
         # Flag harmonics
         for F, H in itertools.combinations(clusters_decreasing_snr, 2):
@@ -253,7 +258,7 @@ class Pipeline:
             )
 
         # Harmonic removal
-        if params.remove_harmonics:
+        if params.remove_harmonics and self.config.harmonic_flagging.enable:
             log.warning(
                 "Harmonic removal is enabled, clusters flagged as harmonics "
                 "will NOT be output as candidates"
