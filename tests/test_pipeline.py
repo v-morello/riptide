@@ -1,9 +1,16 @@
 import glob
 import os
 import tempfile
+from unittest.mock import Mock, patch
+
+import pytest
+import yaml
 
 from riptide import load_json
-from riptide.pipeline.pipeline import get_parser, run_program
+from riptide.peak_detection import Peak
+from riptide.pipeline.harmonic_testing import htest
+from riptide.pipeline.peak_cluster import PeakCluster
+from riptide.pipeline.pipeline import Pipeline, get_parser, run_program
 
 from .presto_generation import generate_data_presto
 
@@ -14,6 +21,38 @@ PERIOD_TOLERANCE = 1.00e-4
 EXPECTED_DM = 10.0
 EXPECTED_WIDTH = 13
 SNR_TOLERANCE = 0.15
+
+
+@pytest.mark.parametrize(
+    ("settings", "enabled"),
+    [({}, True), ({"enable": True}, True), ({"enable": False}, False)],
+)
+def test_pipeline_ranks_clusters_and_tests_for_harmonics_unless_disabled(
+    settings, enabled
+):
+    """Keep cluster ranks even when skipping pairwise harmonic tests."""
+    fname = os.path.join(os.path.dirname(__file__), "pipeline_config_A.yml")
+    with open(fname) as fobj:
+        config = yaml.safe_load(fobj)
+    config["harmonic_flagging"] = settings
+    config["candidate_filters"]["remove_harmonics"] = True
+    pipeline = Pipeline(config)
+    pipeline.dmiter = Mock(fmin=1200.0, fmax=1500.0)
+    pipeline.dmiter.tobs_median.return_value = DATA_TOBS
+    fundamental = Peak(1.0, 1.0, 10, 0.02, 0, 0, 20.0, EXPECTED_DM)
+    harmonic = fundamental._replace(period=0.5, freq=2.0, snr=14.0)
+    bright = PeakCluster([fundamental])
+    faint = PeakCluster([harmonic])
+    pipeline.clusters = [faint, bright]
+
+    with patch("riptide.pipeline.pipeline.htest", wraps=htest) as check:
+        pipeline.flag_harmonics()
+    pipeline.apply_candidate_filters()
+
+    assert check.called is enabled
+    assert (bright.rank, faint.rank) == (0, 1)
+    assert faint.is_harmonic is enabled
+    assert pipeline.clusters_filtered == ([bright] if enabled else [faint, bright])
 
 
 def runner_presto_fakepsr(fname_conf, outdir):

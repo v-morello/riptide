@@ -100,6 +100,7 @@ class ClusteringConfig(ConfigModel):
 class HarmonicFlaggingConfig(ConfigModel):
     """Harmonic flagging parameters."""
 
+    enable: bool = True
     denom_max: PositiveInt = 100
     phase_distance_max: PositiveFloat = 1.0
     dm_distance_max: PositiveFloat = 3.0

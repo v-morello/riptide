@@ -169,6 +169,9 @@ clustering:
 # NOTE: this is only a flagging operation, the actual *removal* of candidates 
 # flagged as harmonics is entirely optional, see below
 harmonic_flagging:
+  # Set to False to skip pairwise harmonic tests. In that case,
+  # candidate_filters.remove_harmonics has no effect.
+  enable: True
   denom_max: 100
   phase_distance_max: 1.0
   dm_distance_max: 3.0
