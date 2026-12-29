@@ -41,7 +41,7 @@ py::array_t<float> ffa2(py::array_t<float> arr_input) {
     std::unique_ptr<float[]> temp(new float[rows * cols]);
     auto output = new_cstyle_array<float>({rows, cols});
 
-    riptide::transform(
+    riptide::transform_radix4(
         input.data(0, 0), rows, cols, temp.get(), output.mutable_data(0, 0)
     );
     return output;

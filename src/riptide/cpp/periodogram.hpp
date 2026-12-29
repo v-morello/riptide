@@ -254,7 +254,7 @@ void process_octave(
     const float *input = workspace.downsample.get();
 
     for (const auto &tspec : octave.transform_specs) {
-        transform(
+        transform_radix4(
             input,
             tspec.rows,
             tspec.bins,
