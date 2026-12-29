@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.3.4 - 2026-12-29
+
+More flexible periodogram input handling and much faster S/N calculation.
+
+### Added
+
+- The low-level `riptide.libcpp.periodogram()` API now accepts an input offset and background-noise variance, centering data during downsampling and incorporating the variance into S/N normalization. Defaults preserve behavior for zero-mean, unit-variance input.
+- `riptide.libcpp.downsample()` now accepts a factor of `1` for a no-op downsample.
+- AVX-optimised S/N calculation, which now cleverly processes batches of 8 FFA rows at once with vector instructions.
+
+### Changed
+
+- Circular prefix sums for boxcar S/N calculation now use single-precision accumulation instead of double-precision, which is measurably faster and will not affect precision on normalised input time series.
+- Adjusted the periodogram benchmark parameters.
+
 ## 0.3.3 - 2026-12-27
 
 Reproducible periodogram benchmark and C++ API cleanup.
