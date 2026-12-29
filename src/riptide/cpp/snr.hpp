@@ -11,9 +11,47 @@
 #include <immintrin.h>
 #endif
 
-#include "kernels.hpp" // circular_prefix_sum, diff_max
-
 namespace riptide {
+
+/** Add scalar `a` to each element of `x`, storing the result in `out`. */
+inline void add_scalar(
+    const float *__restrict__ x, size_t size, const float a, float *__restrict__ out
+) {
+    std::transform(x, x + size, out, [a](float xi) { return xi + a; });
+}
+
+/** Return the maximum elementwise difference `x[i] - y[i]`. */
+inline float
+diff_max(const float *__restrict__ x, const float *__restrict__ y, std::size_t size) {
+    float result = x[0] - y[0];
+    for (std::size_t i = 1; i < size; ++i) {
+        result = std::max(result, x[i] - y[i]);
+    }
+    return result;
+}
+
+/**
+ * Calculate a prefix sum while treating the input as circularly repeating.
+ *
+ * @param data Input array with `size` elements.
+ * @param size Number of input elements.
+ * @param margin Number of additional elements to calculate beyond the input size.
+ *               Must be < `size`.
+ * @param out Output buffer with capacity for `size + margin` elements.
+ * @return Sum of the input data elements.
+ */
+inline float circular_prefix_sum(
+    const float *__restrict__ data, size_t size, size_t margin, float *__restrict__ out
+) {
+    float acc = 0.0f;
+    for (size_t i = 0; i < size; ++i) {
+        acc += data[i];
+        out[i] = acc;
+    }
+
+    add_scalar(out, margin, acc, out + size);
+    return acc;
+}
 
 /** Validate the noise variance and lag-1 covariance. */
 inline void check_noise_moments(double noisevar, double noisecov1) {

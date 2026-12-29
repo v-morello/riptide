@@ -3,10 +3,32 @@
 
 #include <algorithm>
 #include <cstddef> // size_t
-
-#include "kernels.hpp"
+#include <functional>
 
 namespace riptide {
+
+/** Add `x` and `y` elementwise, storing the result in `z`. */
+inline void
+add(const float *__restrict__ x,
+    const float *__restrict__ y,
+    size_t size,
+    float *__restrict__ z) {
+    std::transform(x, x + size, y, z, std::plus<float>());
+}
+
+/** Add `x` and `y` rolled left by `shift` elements, storing the result in `z`. */
+inline void fused_rollback_add(
+    const float *__restrict__ x,
+    const float *__restrict__ y,
+    size_t size,
+    size_t shift,
+    float *__restrict__ z
+) {
+    const size_t p = shift < size ? shift : shift % size;
+    const size_t q = size - p;
+    add(x, y + p, q, z);
+    add(x + q, y, p, z + q);
+}
 
 /** Merge head and tail transforms into the output rows. */
 void merge(
