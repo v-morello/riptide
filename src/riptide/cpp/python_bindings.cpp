@@ -14,6 +14,27 @@
 #include "transforms.hpp"
 
 namespace py = pybind11;
+using float16 = riptide::float16;
+
+// Map riptide::float16 (half_float::half) to numpy.float16
+namespace pybind11 {
+namespace detail {
+
+template <> struct npy_format_descriptor<float16> {
+    static constexpr auto name = const_name("float16");
+
+    static pybind11::dtype dtype() {
+        constexpr int NPY_HALF_TYPENUM = 23; // NPY_HALF in the NumPy C API
+        auto *ptr = npy_api::get().PyArray_DescrFromType_(NPY_HALF_TYPENUM);
+        if (!ptr) {
+            throw error_already_set();
+        }
+        return reinterpret_steal<pybind11::dtype>(ptr);
+    }
+};
+
+} // namespace detail
+} // namespace pybind11
 
 // Shorthand for allocating a new array to be returned as a numpy array to the
 // python caller. Also a sneaky workaround the fact that the constructor of
@@ -40,6 +61,21 @@ py::array_t<float> ffa2(py::array_t<float> arr_input) {
 
     std::unique_ptr<float[]> temp(new float[rows * cols]);
     auto output = new_cstyle_array<float>({rows, cols});
+
+    riptide::transform(
+        input.data(0, 0), rows, cols, temp.get(), output.mutable_data(0, 0)
+    );
+    return output;
+}
+
+py::array_t<float16> ffa2_float16(py::array_t<float16> arr_input) {
+    assert_c_contiguous(arr_input);
+    auto input = arr_input.unchecked<2>();
+    const size_t rows = input.shape(0);
+    const size_t cols = input.shape(1);
+
+    std::unique_ptr<float16[]> temp(new float16[rows * cols]);
+    auto output = new_cstyle_array<float16>({rows, cols});
 
     riptide::transform(
         input.data(0, 0), rows, cols, temp.get(), output.mutable_data(0, 0)
@@ -164,6 +200,23 @@ PYBIND11_MODULE(libcpp, m) {
         "Returns\n"
         "-------\n"
         "transform : ndarray, shape (n_rows, n_bins), dtype float32\n"
+        "    FFA transform of the input array."
+    );
+
+    m.def(
+        "ffa2_float16",
+        &ffa2_float16,
+        py::arg("data").noconvert(), // Prevent implicit casting to float16
+        "Compute the Fast Folding Algorithm transform in float16 precision.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "data : ndarray, shape (n_rows, n_bins), dtype float16\n"
+        "    Two-dimensional input array. Data must be C-contiguous.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "transform : ndarray, shape (n_rows, n_bins), dtype float16\n"
         "    FFA transform of the input array."
     );
 

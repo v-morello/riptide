@@ -95,8 +95,20 @@ void merge(
     }
 }
 
+/**
+ * Apply the Fast Folding Algorithm transform to a row-major matrix.
+ *
+ * @tparam T Element type (`float` or `float16`).
+ * @param input Input matrix containing `rows * cols` elements.
+ * @param rows Number of input rows.
+ * @param cols Number of columns per row.
+ * @param temp Temporary buffer with capacity for `rows * cols` elements.
+ * @param out Output buffer with capacity for `rows * cols` elements.
+ *
+ * The input, temporary, and output buffers must not overlap.
+ */
 template <typename T>
-void transform_impl(const T *input, size_t rows, size_t cols, T *temp, T *out) {
+void transform(const T *input, size_t rows, size_t cols, T *temp, T *out) {
     if (rows == 2) {
         add(input, input + cols, cols, out);
         rollback_add(input, input + cols, cols, 1, out + cols);
@@ -110,44 +122,11 @@ void transform_impl(const T *input, size_t rows, size_t cols, T *temp, T *out) {
     const size_t tail_rows = rows - head_rows;
     const size_t tail_offset = head_rows * cols;
 
-    transform_impl(input, head_rows, cols, out, temp);
-    transform_impl(
+    transform(input, head_rows, cols, out, temp);
+    transform(
         input + tail_offset, tail_rows, cols, out + tail_offset, temp + tail_offset
     );
     merge(temp, head_rows, temp + tail_offset, tail_rows, rows, cols, out);
-}
-
-/**
- * Apply the Fast Folding Algorithm transform to a row-major matrix.
- *
- * @param input Input matrix containing `rows * cols` elements.
- * @param rows Number of input rows.
- * @param cols Number of columns per row.
- * @param temp Temporary buffer with capacity for `rows * cols` elements.
- * @param out Output buffer with capacity for `rows * cols` elements.
- *
- * The input, temporary, and output buffers must not overlap.
- */
-void transform(const float *input, size_t rows, size_t cols, float *temp, float *out) {
-    transform_impl(input, rows, cols, temp, out);
-}
-
-/**
- * Apply the Fast Folding Algorithm transform to a row-major matrix in float16
- * precision.
- *
- * @param input Input matrix containing `rows * cols` elements.
- * @param rows Number of input rows.
- * @param cols Number of columns per row.
- * @param temp Temporary buffer with capacity for `rows * cols` elements.
- * @param out Output buffer with capacity for `rows * cols` elements.
- *
- * The input, temporary, and output buffers must not overlap.
- */
-void transform_float16(
-    const float16 *input, size_t rows, size_t cols, float16 *temp, float16 *out
-) {
-    transform_impl(input, rows, cols, temp, out);
 }
 
 } // namespace riptide
