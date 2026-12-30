@@ -335,6 +335,115 @@ inline void scale_float16(
         output[i] = clip_to_float16(static_cast<float>(input[i]) * scale);
 }
 
+#if RIPTIDE_FLOAT16_USE_SIMD
+
+/**
+ * Scale then downsample an array of float16 values, optimised for small
+ * downsampling factors. Should be faster for factors below about 32.
+ *
+ * @param input The input array of float16 values.
+ * @param num_samples The number of elements in the input array.
+ * @param scale The scaling factor to apply to the output.
+ * @param factor The downsampling factor; must satisfy `1 < factor < 500` and
+ *               `factor <= num_samples`.
+ * @param output Output buffer with capacity for
+ *               `floor(num_samples / factor)` elements.
+ */
+inline void scale_and_downsample_float16_small(
+    const float16 *__restrict__ input,
+    size_t num_samples,
+    float scale,
+    double factor,
+    float16 *__restrict__ output
+) {
+    constexpr size_t kWidth = 8;       // floats per __m256
+    constexpr size_t kBlockSize = 4096; // input samples held in float32
+
+    const size_t num_outputs = std::floor(num_samples / factor);
+    const __m256 vscale = _mm256_set1_ps(scale);
+    const __m256 vmax = _mm256_set1_ps(RIPTIDE_FLOAT16_MAX);
+    const __m256 vmin = _mm256_set1_ps(-RIPTIDE_FLOAT16_MAX);
+
+    // float32 copy of input[block_start, block_end)
+    alignas(32) float block[kBlockSize];
+    size_t block_start = 0;
+    size_t block_end = 0;
+
+    // Output samples are produced in batches of up to kWidth
+    for (size_t first_k = 0; first_k < num_outputs; first_k += kWidth) {
+        const size_t batch_size = std::min(kWidth, num_outputs - first_k);
+
+        // 1. Make sure the block holds every input sample this batch reads.
+        // If not, reload it, starting at the first sample the batch needs.
+        const size_t batch_first = std::floor(first_k * factor);
+        const size_t batch_last = std::min<size_t>(
+            std::floor((first_k + batch_size) * factor), num_samples - 1
+        );
+        if (batch_last >= block_end) {
+            block_start = batch_first;
+            block_end = std::min(block_start + kBlockSize, num_samples);
+            const size_t length = block_end - block_start;
+
+            // Convert float16 -> float32, 8 at a time, then any leftovers
+            size_t i = 0;
+            for (; i + kWidth <= length; i += kWidth) {
+                const __m128i half = _mm_loadu_si128(
+                    reinterpret_cast<const __m128i *>(input + block_start + i)
+                );
+                _mm256_store_ps(block + i, _mm256_cvtph_ps(half));
+            }
+            for (; i < length; ++i)
+                block[i] = static_cast<float>(input[block_start + i]);
+        }
+
+        // 2. Compute the weighted sum for each output sample of the batch.
+        // Unused slots of an incomplete final batch stay at zero.
+        alignas(32) float sums[kWidth] = {};
+        for (size_t j = 0; j < batch_size; ++j) {
+            // Range of input covered by this output sample (real-valued)
+            const double start = (first_k + j) * factor;
+            const double end = start + factor;
+
+            // First and last input samples (inclusive) in that range
+            // (the cast truncates, which equals floor() for values >= 0, and
+            // is cheaper here)
+            const size_t imin = static_cast<size_t>(start);
+            const size_t imax =
+                std::min(static_cast<size_t>(end), num_samples - 1);
+
+            // The two edge samples only partially count
+            const float wmin = (imin + 1) - start;
+            const float wmax = end - imax;
+
+            float sum = wmin * block[imin - block_start];
+            for (size_t i = imin + 1; i < imax; ++i)
+                sum += block[i - block_start];
+            sums[j] = sum + wmax * block[imax - block_start];
+        }
+
+        // 3. Scale, clip to the float16 range and convert the whole batch.
+        // Keeping `v` as the second operand of min/max preserves NaN
+        __m256 v = _mm256_mul_ps(_mm256_load_ps(sums), vscale);
+        v = _mm256_max_ps(vmin, _mm256_min_ps(vmax, v));
+        const __m128i half = _mm256_cvtps_ph(v, RIPTIDE_FLOAT16_ROUNDING);
+
+        // 4. Store. An incomplete final batch goes through a temporary, so
+        // that we never write past the end of the output.
+        if (batch_size == kWidth) {
+            _mm_storeu_si128(
+                reinterpret_cast<__m128i *>(output + first_k), half
+            );
+        } else {
+            float16 tmp[kWidth];
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(tmp), half);
+            std::copy(tmp, tmp + batch_size, output + first_k);
+        }
+    }
+}
+
+#endif // RIPTIDE_FLOAT16_USE_SIMD
+
+
 /**
  * Scale then downsample an array of float16 values by a real-valued factor.
  *
@@ -364,6 +473,14 @@ inline void scale_and_downsample_float16(
         scale_float16(input, n, fscale, output);
         return;
     }
+
+#if RIPTIDE_FLOAT16_USE_SIMD
+    // Fast path for small factors, if necessary SIMD instructions are available
+    if (factor <= 32) {
+        scale_and_downsample_float16_small(input, num_samples, fscale, factor, output);
+        return;
+    }
+#endif
 
     // k = output sample index
     for (size_t k = 0; k < n; ++k) {
