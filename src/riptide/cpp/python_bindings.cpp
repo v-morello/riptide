@@ -83,15 +83,16 @@ py::array_t<float16> ffa2_float16(py::array_t<float16> arr_input) {
     return output;
 }
 
-py::array_t<float> snr2(
-    py::array_t<float> arr_x,
+template <typename T>
+py::array_t<float> snr2_typed(
+    py::array_t<T> arr_x,
     py::array_t<size_t> arr_widths,
     double noisevar,
     double noisecov1
 ) {
     assert_c_contiguous(arr_x);
     assert_c_contiguous(arr_widths);
-    auto x = arr_x.unchecked<2>();
+    auto x = arr_x.template unchecked<2>();
     const size_t rows = x.shape(0);
     const size_t cols = x.shape(1);
 
@@ -114,6 +115,24 @@ py::array_t<float> snr2(
         arr_output.mutable_data(0, 0)
     );
     return arr_output;
+}
+
+py::array_t<float> snr2(
+    py::array_t<float> arr_x,
+    py::array_t<size_t> arr_widths,
+    double noisevar,
+    double noisecov1
+) {
+    return snr2_typed(arr_x, arr_widths, noisevar, noisecov1);
+}
+
+py::array_t<float> snr2_float16(
+    py::array_t<float16> arr_x,
+    py::array_t<size_t> arr_widths,
+    double noisevar,
+    double noisecov1
+) {
+    return snr2_typed(arr_x, arr_widths, noisevar, noisecov1);
 }
 
 py::array_t<float> downsample(py::array_t<float> arr_x, double f) {
@@ -278,6 +297,32 @@ PYBIND11_MODULE(libcpp, m) {
         "Returns\n"
         "-------\n"
         "snr : ndarray\n"
+        "    S/N values with shape (num_profiles, num_widths)."
+    );
+
+    m.def(
+        "snr2_float16",
+        &snr2_float16,
+        py::arg("data").noconvert(),
+        py::arg("widths"),
+        py::arg("noisevar") = 1.0,
+        py::arg("noisecov1") = 0.0,
+        "Compute S/N values for float16 pulse profiles and trial widths.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "data : ndarray, dtype float16\n"
+        "    Two-dimensional C-contiguous input profiles, one profile per row.\n"
+        "widths : ndarray\n"
+        "    Trial widths, each greater than 0 and less than the number of bins.\n"
+        "noisevar : float\n"
+        "    Variance of each folded-profile bin.\n"
+        "noisecov1 : float\n"
+        "    Circular covariance between adjacent folded-profile bins.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "snr : ndarray, dtype float32\n"
         "    S/N values with shape (num_profiles, num_widths)."
     );
 

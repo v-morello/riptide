@@ -140,6 +140,27 @@ class FastSnr {
     size_t width_max_;
 };
 
+/** Convert a float16 row to float32, using F16C when available. */
+inline void convert_float16_to_float(
+    const float16 *__restrict__ input, size_t size, float *__restrict__ output
+) {
+    size_t i = 0;
+
+#if RIPTIDE_FLOAT16_USE_SIMD
+    constexpr size_t kWidth = 8;
+    const size_t simd_end = size - (size % kWidth);
+
+    for (; i < simd_end; i += kWidth) {
+        const __m128i half =
+            _mm_loadu_si128(reinterpret_cast<const __m128i *>(input + i));
+        _mm256_storeu_ps(output + i, _mm256_cvtph_ps(half));
+    }
+#endif
+
+    for (; i < size; ++i)
+        output[i] = static_cast<float>(input[i]);
+}
+
 // Portable version: one profile at a time
 template <typename T>
 inline void snr2_portable(
@@ -164,8 +185,7 @@ inline void snr2_portable(
         if constexpr (std::is_same_v<T, float>) {
             profile = input + i * cols;
         } else {
-            for (size_t j = 0; j < cols; ++j)
-                converted[j] = static_cast<float>(input[i * cols + j]);
+            convert_float16_to_float(input + i * cols, cols, converted.data());
             profile = converted.data();
         }
 
