@@ -17,7 +17,7 @@ add(const float *__restrict__ x,
 }
 
 /** Add `x` and `y` rolled left by `shift` elements, storing the result in `z`. */
-inline void fused_rollback_add(
+inline void rollback_add(
     const float *__restrict__ x,
     const float *__restrict__ y,
     size_t size,
@@ -47,7 +47,7 @@ void merge(
         const size_t h = kh * s + 0.5f;
         const size_t t = kt * s + 0.5f;
         const size_t shift = s - t;
-        fused_rollback_add(
+        rollback_add(
             thead + h * cols, ttail + t * cols, cols, shift, out + s * cols
         );
     }
@@ -67,7 +67,7 @@ void merge(
 void transform(const float *input, size_t rows, size_t cols, float *temp, float *out) {
     if (rows == 2) {
         add(input, input + cols, cols, out);
-        fused_rollback_add(input, input + cols, cols, 1, out + cols);
+        rollback_add(input, input + cols, cols, 1, out + cols);
         return;
     } else if (rows == 1) {
         std::copy_n(input, cols, out);
