@@ -8,6 +8,7 @@
 #include <tuple>
 
 #include "downsample.hpp"
+#include "input_normalisation.hpp"
 #include "periodogram.hpp"
 #include "running_median.hpp"
 #include "snr.hpp"
@@ -185,7 +186,23 @@ py::array_t<float> running_median(py::array_t<float> arr_x, size_t width) {
     return output;
 }
 
+py::array_t<float16> normalise_and_float16_convert(
+    py::array_t<float> arr_input, double input_offset, double input_noise_variance
+) {
+    assert_c_contiguous(arr_input);
+    auto input = arr_input.unchecked<1>();
+    const size_t size = input.size();
+
+    auto output = new_cstyle_array<float16>({size});
+    riptide::normalise_and_float16_convert(
+        input.data(0), size, input_offset, input_noise_variance, output.mutable_data(0)
+    );
+    return output;
+}
+
 PYBIND11_MODULE(libcpp, m) {
+    m.attr("FLOAT16_TARGET_NOISE_STDDEV") = FLOAT16_TARGET_NOISE_STDDEV;
+
     m.def(
         "ffa2",
         &ffa2,
@@ -404,6 +421,38 @@ PYBIND11_MODULE(libcpp, m) {
         "ValueError\n"
         "    If ``width`` is even, ``width`` is not smaller than the input "
         "length, or the input is not C-contiguous."
+    );
+
+    m.def(
+        "normalise_and_float16_convert",
+        &normalise_and_float16_convert,
+        py::arg("data"),
+        py::arg("input_offset"),
+        py::arg("input_noise_variance"),
+        "Normalises the input array by subtracting the input offset and then "
+        "scaling it by a factor such that the resulting noise has the target "
+        "standard deviation defined by FLOAT16_TARGET_NOISE_STDDEV.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "data : ndarray, shape (n_samples,)\n"
+        "    Float32 input array. Data must be C-contiguous.\n"
+        "input_offset : float\n"
+        "    Offset to subtract from each input value.\n"
+        "input_noise_variance : float\n"
+        "    Positive input noise variance. The output noise standard "
+        "deviation is scaled to ``FLOAT16_TARGET_NOISE_STDDEV``.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "out : ndarray, shape (n_samples,), dtype float16\n"
+        "    Centred and scaled values, clipped to the finite float16 range.\n"
+        "\n"
+        "Raises\n"
+        "------\n"
+        "ValueError\n"
+        "    If the input array is not C-contiguous or the variance is not "
+        "positive."
     );
 
 } // PYBIND11_MODULE
