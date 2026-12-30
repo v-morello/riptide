@@ -7,11 +7,10 @@
 #include <stdexcept>
 #include <tuple>
 
-#include "downsample.hpp"
-#include "input_normalisation.hpp"
 #include "periodogram.hpp"
 #include "running_median.hpp"
 #include "snr.hpp"
+#include "time_series_preprocessing.hpp"
 #include "transforms.hpp"
 
 namespace py = pybind11;

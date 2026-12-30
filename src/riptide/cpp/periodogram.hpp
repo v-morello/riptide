@@ -14,8 +14,8 @@
 #include <utility>
 #include <vector>
 
-#include "downsample.hpp"
 #include "snr.hpp"
+#include "time_series_preprocessing.hpp"
 #include "transforms.hpp"
 
 namespace riptide {
