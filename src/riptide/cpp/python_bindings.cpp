@@ -131,6 +131,24 @@ py::array_t<float> downsample(py::array_t<float> arr_x, double f) {
     return output;
 }
 
+py::array_t<float16> scale_and_downsample_float16(
+    py::array_t<float16> arr_input, double scale, double factor
+) {
+    assert_c_contiguous(arr_input);
+    auto input = arr_input.unchecked<1>();
+    const size_t size = input.size();
+
+    riptide::check_downsampling_factor(size, factor);
+
+    const size_t outsize = riptide::downsampled_size(size, factor);
+    auto output = new_cstyle_array<float16>({outsize});
+
+    riptide::scale_and_downsample_float16(
+        input.data(0), size, scale, factor, output.mutable_data(0)
+    );
+    return output;
+}
+
 std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> periodogram(
     py::array_t<float> arr_data,
     double tsamp,
@@ -284,6 +302,38 @@ PYBIND11_MODULE(libcpp, m) {
         "-------\n"
         "out : ndarray, shape (floor(n_samples / factor),), dtype float32\n"
         "    Downsampled time series."
+    );
+
+    m.def(
+        "scale_and_downsample_float16",
+        &scale_and_downsample_float16,
+        py::arg("data").noconvert(),
+        py::arg("scale"),
+        py::arg("factor"),
+        "Scale and downsample a float16 time series by a real-valued factor.\n"
+        "\n"
+        "Each output value is the weighted sum of the input samples covered "
+        "by one output interval, multiplied by ``scale``.\n"
+        "\n"
+        "Parameters\n"
+        "----------\n"
+        "data : ndarray, shape (n_samples,), dtype float16\n"
+        "    One-dimensional input time series. Data must be C-contiguous.\n"
+        "scale : float\n"
+        "    Scaling factor applied to each output value.\n"
+        "factor : float\n"
+        "    Downsampling factor. Must satisfy ``1 <= factor <= data.size``.\n"
+        "\n"
+        "Returns\n"
+        "-------\n"
+        "out : ndarray, shape (floor(n_samples / factor),), dtype float16\n"
+        "    Scaled and downsampled time series.\n"
+        "\n"
+        "Raises\n"
+        "------\n"
+        "ValueError\n"
+        "    If the downsampling factor is invalid or the input is not "
+        "C-contiguous."
     );
 
     m.def(

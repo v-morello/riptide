@@ -11,7 +11,21 @@
 
 #include "float16.hpp"
 
+// Normalize input time series to zero mean and a noise standard deviation of 1/32.
+// This is the smallest safe scale: float16 values below about 6.1e-5 are
+// subnormal and lose relative precision, but with unit-variance noise scaled
+// by 1/32 only about 0.2% of samples fall there, with negligible absolute
+// error compared with the noise. For a 1-million-row FFA transform and a
+// one-sample pulse, the integrated noise standard deviation is 31; under the
+// clipping policy, this caps one-bin S/N at about 2100 (2.1 sigma in one row).
+#define FLOAT16_TARGET_NOISE_STDDEV 0.03125f
+
 namespace riptide {
+
+/** Clip to the finite float16 range and convert. NaNs are preserved. */
+inline float16 clip_to_float16(float v) {
+    return float16(std::clamp(v, -RIPTIDE_FLOAT16_MAX, RIPTIDE_FLOAT16_MAX));
+}
 
 /** Validate that `factor` satisfies `1 <= factor <= num_samples`. */
 void check_downsampling_factor(size_t num_samples, double factor) {
@@ -204,8 +218,6 @@ void center_and_downsample(
     }
 }
 
-#define FLOAT16_TARGET_NOISE_STDDEV 0.03125f
-
 /**
  * Normalises the input array by subtracting the input offset and then scaling
  * it by a factor such that the resulting noise has the target standard deviation
@@ -259,7 +271,119 @@ inline void normalise_and_float16_convert(
     // Scalar fallback, which also handles the SIMD tail
     for (; i < size; ++i) {
         const float v = (input[i] - offset) * scale;
-        output[i] = float16(std::clamp(v, -RIPTIDE_FLOAT16_MAX, RIPTIDE_FLOAT16_MAX));
+        output[i] = clip_to_float16(v);
+    }
+}
+
+/** Sum `size` float16 values, accumulating in float32. */
+inline float sum_as_float(const float16 *x, size_t size) {
+    size_t i = 0;
+    float total = 0.0f;
+
+#if RIPTIDE_FLOAT16_USE_SIMD
+    constexpr size_t kWidth = 8;
+    if (size >= kWidth) {
+        __m256 acc = _mm256_setzero_ps();
+        for (; i + kWidth <= size; i += kWidth) {
+            const __m128i xh =
+                _mm_loadu_si128(reinterpret_cast<const __m128i *>(x + i));
+            acc = _mm256_add_ps(acc, _mm256_cvtph_ps(xh));
+        }
+        // Horizontal sum of the 8 partial sums
+        __m128 s =
+            _mm_add_ps(_mm256_castps256_ps128(acc), _mm256_extractf128_ps(acc, 1));
+        s = _mm_add_ps(s, _mm_movehl_ps(s, s));
+        s = _mm_add_ss(s, _mm_movehdup_ps(s));
+        total = _mm_cvtss_f32(s);
+    }
+#endif
+
+    for (; i < size; ++i)
+        total += static_cast<float>(x[i]);
+    return total;
+}
+
+/** Fast path of scale_and_downsample_float16 when factor is 1.0 (no downsampling needed) */
+inline void scale_float16(
+    const float16 *__restrict__ input,
+    size_t size,
+    float scale,
+    float16 *__restrict__ output
+) {
+    size_t i = 0;
+
+#if RIPTIDE_FLOAT16_USE_SIMD
+    constexpr size_t kWidth = 8;
+    const __m256 vscale = _mm256_set1_ps(scale);
+    const __m256 vmax = _mm256_set1_ps(RIPTIDE_FLOAT16_MAX);
+    const __m256 vmin = _mm256_set1_ps(-RIPTIDE_FLOAT16_MAX);
+
+    for (; i + kWidth <= size; i += kWidth) {
+        const __m128i xh =
+            _mm_loadu_si128(reinterpret_cast<const __m128i *>(input + i));
+        __m256 v = _mm256_mul_ps(_mm256_cvtph_ps(xh), vscale);
+        // Clip. Keeping `v` as the second operand preserves NaN
+        v = _mm256_max_ps(vmin, _mm256_min_ps(vmax, v));
+        _mm_storeu_si128(
+            reinterpret_cast<__m128i *>(output + i),
+            _mm256_cvtps_ph(v, RIPTIDE_FLOAT16_ROUNDING)
+        );
+    }
+#endif
+
+    for (; i < size; ++i)
+        output[i] = clip_to_float16(static_cast<float>(input[i]) * scale);
+}
+
+/**
+ * Scale then downsample an array of float16 values by a real-valued factor.
+ *
+ * @param input The input array of float16 values.
+ * @param num_samples The number of elements in the input array.
+ * @param scale The scaling factor to apply to each input element. Used in practice
+ * to obtain an output noise variance of 1.
+ * @param factor The downsampling factor.
+ * @param output The output array of float16 values.
+ * @note The output array must have at least 'num_samples / factor' elements.
+ */
+inline void scale_and_downsample_float16(
+    const float16 *__restrict__ input,
+    size_t num_samples,
+    double scale,
+    double factor,
+    float16 *__restrict__ output
+) {
+    check_downsampling_factor(num_samples, factor);
+
+    // n = number of valid output samples
+    const size_t n = downsampled_size(num_samples, factor);
+    const float fscale = static_cast<float>(scale);
+
+    // Just scale if no downsampling is needed
+    if (factor == 1.0) {
+        scale_float16(input, n, fscale, output);
+        return;
+    }
+
+    // k = output sample index
+    for (size_t k = 0; k < n; ++k) {
+        const double start = k * factor;
+        const double end = start + factor;
+
+        // First and last input samples (inclusive) in the summation window
+        const size_t imin = std::floor(start);
+        const size_t imax = std::min(std::floor(end), num_samples - 1.0);
+
+        // Weights of samples imin and imax; samples in between have weight 1
+        const float wmin = (imin + 1) - start;
+        const float wmax = end - imax;
+
+        const float sum = wmin * static_cast<float>(input[imin]) +
+                          sum_as_float(input + imin + 1, imax - imin - 1) +
+                          wmax * static_cast<float>(input[imax]);
+
+        // Scaling the sum is equivalent to scaling each input, but cheaper
+        output[k] = clip_to_float16(sum * fscale);
     }
 }
 
