@@ -238,6 +238,7 @@ py::array_t<float16> normalise_and_float16_convert(
 
 PYBIND11_MODULE(libcpp, m) {
     m.attr("FLOAT16_TARGET_NOISE_STDDEV") = FLOAT16_TARGET_NOISE_STDDEV;
+    m.attr("RIPTIDE_FLOAT16_MAX") = RIPTIDE_FLOAT16_MAX;
 
     m.def(
         "ffa2",

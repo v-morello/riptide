@@ -3,6 +3,7 @@
 # ffafreq(), ffaprd()
 import numpy as np
 from pytest import raises
+from riptide.libcpp import RIPTIDE_FLOAT16_MAX, ffa2_float16
 
 from riptide import ffa1, ffa2, ffafreq, ffaprd
 
@@ -74,6 +75,35 @@ def test_transforms():
 
     with raises(ValueError):
         ffa1(X, 4.0)  # p not int
+
+
+def test_ffa2_float16_saturates_large_multilevel_transform_results():
+    """Float16 FFA saturates large sums across multiple transform levels."""
+    data = (FFA_IN_88 * 8192).astype(np.float16)
+    expected = np.clip(
+        FFA_OUT_88 * 8192, -RIPTIDE_FLOAT16_MAX, RIPTIDE_FLOAT16_MAX
+    ).astype(np.float16)
+
+    result = ffa2_float16(data)
+
+    assert result.dtype == np.float16
+    np.testing.assert_array_equal(result, expected)
+
+
+def test_ffa2_float16_matches_float32_across_transform_depths():
+    """Compare half-precision transforms with float32 on identical input values."""
+    rng = np.random.default_rng(20261230)
+
+    for rows in (8, 16, 32, 64, 128):
+        input_f16 = rng.standard_normal((rows, 17)).astype(np.float16)
+        expected = ffa2(input_f16.astype(np.float32))
+        result = ffa2_float16(input_f16)
+
+        assert result.dtype == np.float16
+        assert np.max(np.abs(expected)) < RIPTIDE_FLOAT16_MAX / 100
+        np.testing.assert_allclose(
+            result.astype(np.float32), expected, rtol=5e-3, atol=2.5e-2
+        )
 
 
 def test_ffafreq():
