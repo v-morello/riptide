@@ -5,11 +5,10 @@
 #include <cmath>
 #include <cstddef> // size_t
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
-#if defined(__AVX__)
-#include <immintrin.h>
-#endif
+#include "float16.hpp"
 
 namespace riptide {
 
@@ -142,8 +141,9 @@ class FastSnr {
 };
 
 // Portable version: one profile at a time
+template <typename T>
 inline void snr2_portable(
-    const float *__restrict__ input,
+    const T *__restrict__ input,
     size_t rows,
     size_t cols,
     const size_t *widths,
@@ -154,9 +154,21 @@ inline void snr2_portable(
 ) {
     const FastSnr fast_snr(widths, num_widths, cols, noisevar, noisecov1);
     std::vector<float> prefix(cols + fast_snr.width_max());
+    std::vector<float> converted;
+
+    if constexpr (std::is_same_v<T, float16>)
+        converted.resize(cols);
 
     for (size_t i = 0; i < rows; ++i) {
-        const float *profile = input + i * cols;
+        const float *profile;
+        if constexpr (std::is_same_v<T, float>) {
+            profile = input + i * cols;
+        } else {
+            for (size_t j = 0; j < cols; ++j)
+                converted[j] = static_cast<float>(input[i * cols + j]);
+            profile = converted.data();
+        }
+
         circular_prefix_sum(profile, cols, fast_snr.width_max(), prefix.data());
         const float profile_sum = prefix[cols - 1];
 
@@ -169,7 +181,7 @@ inline void snr2_portable(
     }
 }
 
-#if defined(__AVX__)
+#if RIPTIDE_FLOAT16_USE_SIMD
 
 /**
  * Float8: eight floats processed together
@@ -185,6 +197,10 @@ struct Float8 {
     // Read / write 8 consecutive floats. The "u" (unaligned) forms work with
     // any memory address.
     static Float8 load(const float *p) { return {_mm256_loadu_ps(p)}; }
+    static Float8 load(const float16 *p) {
+        const __m128i half = _mm_loadu_si128(reinterpret_cast<const __m128i *>(p));
+        return {_mm256_cvtph_ps(half)};
+    }
     void store(float *p) const { _mm256_storeu_ps(p, v); }
 };
 
@@ -261,8 +277,9 @@ inline void transpose8x8(Float8 (&m)[8]) {
  * @param prefix Receives cols + width_max entries (width_max < cols).
  * @return The total sum of each of the 8 profiles.
  */
+template <typename T>
 inline Float8 circular_prefix_sums8(
-    const float *batch, size_t cols, size_t width_max, Float8 *prefix
+    const T *batch, size_t cols, size_t width_max, Float8 *prefix
 ) {
     Float8 running_sum = Float8::zero();
 
@@ -332,8 +349,9 @@ inline void max_boxcar_sums8(
  *
  * Parameters are the same as for snr2().
  */
+template <typename T>
 inline void snr2_avx_batch8(
-    const float *__restrict__ input,
+    const T *__restrict__ input,
     size_t rows,
     size_t cols,
     const size_t *widths,
@@ -405,7 +423,7 @@ inline void snr2_avx_batch8(
         );
     }
 }
-#endif // defined(__AVX__)
+#endif // RIPTIDE_FLOAT16_USE_SIMD
 
 /**
  * Compute S/N values for multiple pulse profiles and trial widths.
@@ -423,8 +441,9 @@ inline void snr2_avx_batch8(
  * @param noisecov1 Circular covariance between adjacent folded-profile bins.
  * @param out Output buffer with capacity for `rows * num_widths` values.
  */
+template <typename T>
 inline void snr2(
-    const float *__restrict__ input,
+    const T *__restrict__ input,
     size_t rows,
     size_t cols,
     const size_t *widths,
@@ -433,7 +452,12 @@ inline void snr2(
     double noisecov1,
     float *__restrict__ out
 ) {
-#if defined(__AVX__)
+    static_assert(
+        std::is_same_v<T, float> || std::is_same_v<T, float16>,
+        "S/N input type must be float or float16"
+    );
+
+#if RIPTIDE_FLOAT16_USE_SIMD
     snr2_avx_batch8(input, rows, cols, widths, num_widths, noisevar, noisecov1, out);
 #else
     snr2_portable(input, rows, cols, widths, num_widths, noisevar, noisecov1, out);
