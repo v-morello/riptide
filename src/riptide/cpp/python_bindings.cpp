@@ -166,7 +166,7 @@ py::array_t<float16> scale_and_downsample_float16(
     const size_t outsize = riptide::downsampled_size(size, factor);
     auto output = new_cstyle_array<float16>({outsize});
 
-    riptide::scale_and_downsample_float16(
+    riptide::scale_and_downsample<float16>(
         input.data(0), size, scale, factor, output.mutable_data(0)
     );
     return output;
@@ -284,7 +284,7 @@ py::array_t<float16> normalise_and_float16_convert(
     const size_t size = input.size();
 
     auto output = new_cstyle_array<float16>({size});
-    riptide::normalise_and_float16_convert(
+    riptide::normalise<float16>(
         input.data(0), size, input_offset, input_noise_variance, output.mutable_data(0)
     );
     return output;

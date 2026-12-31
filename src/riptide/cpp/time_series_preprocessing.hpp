@@ -249,16 +249,6 @@ inline void normalise(
     detail::normalise_impl(input, size, input_offset, input_noise_variance, output);
 }
 
-inline void normalise_and_float16_convert(
-    const float *__restrict__ input,
-    size_t size,
-    double input_offset,
-    double input_noise_variance,
-    float16 *__restrict__ output
-) {
-    normalise<float16>(input, size, input_offset, input_noise_variance, output);
-}
-
 /** Sum `size` float16 values, accumulating in float32. */
 inline float sum_as_float(const float16 *x, size_t size) {
     size_t i = 0;
@@ -531,16 +521,6 @@ inline void scale_and_downsample(
     T *__restrict__ output
 ) {
     detail::scale_and_downsample_impl(input, num_samples, scale, factor, output);
-}
-
-inline void scale_and_downsample_float16(
-    const float16 *__restrict__ input,
-    size_t num_samples,
-    double scale,
-    double factor,
-    float16 *__restrict__ output
-) {
-    scale_and_downsample<float16>(input, num_samples, scale, factor, output);
 }
 
 } // namespace riptide
