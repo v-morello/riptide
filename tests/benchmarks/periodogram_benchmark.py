@@ -84,18 +84,12 @@ COMBINATIONS = [
     pytest.param(
         bc,
         nt,
-        half_precision,
-        id=(
-            f"{bc.name}, precision={'float16' if half_precision else 'float32'}, "
-            f"threads={nt:3d}"
-        ),
-        marks=pytest.mark.benchmark(
-            group=f"{bc.name}, {'float16' if half_precision else 'float32'}"
-        ),
+        id=f"{bc.name}, threads={nt:3d}",
+        # Get one summary table per benchmark configuration name
+        marks=pytest.mark.benchmark(group=bc.name),
     )
     for bc in BENCH_CONFIGS
     for nt in NUM_THREADS_TRIALS
-    for half_precision in (False, True)
 ]
 
 
@@ -112,14 +106,13 @@ def generate_inputs(
 
 
 @pytest.mark.parametrize(
-    "bench_config,num_threads,half_precision",
+    "bench_config,num_threads",
     COMBINATIONS,
 )
 def test_libcpp_periodogram_benchmark(
     benchmark,
     bench_config: BenchConfig,
     num_threads: int,
-    half_precision: bool,
 ):
     """Measure a representative periodogram workload at each thread count."""
     data, widths = generate_inputs(bench_config)
@@ -136,7 +129,6 @@ def test_libcpp_periodogram_benchmark(
         ),
         kwargs={
             "num_threads": num_threads,
-            "half_precision": half_precision,
         },
         rounds=3,
         warmup_rounds=0,

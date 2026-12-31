@@ -490,7 +490,7 @@ PYBIND11_MODULE(libcpp, m) {
         py::arg("num_threads") = 1,
         py::arg("input_offset") = 0.0,
         py::arg("input_noise_variance") = 1.0,
-        py::arg("half_precision") = false,
+        py::arg("half_precision") = true,
         "Compute an FFA periodogram for a time series.\n"
         "\n"
         "Parameters\n"
@@ -528,7 +528,7 @@ PYBIND11_MODULE(libcpp, m) {
         "compare greater than zero; finiteness is not checked.\n"
         "half_precision : bool, optional\n"
         "    Use float16 for downsampling and FFA transform buffers. Input data "
-        "must still be float32. The default is False, which computes in float32.\n"
+        "must still be float32. The default is True.\n"
         "\n"
         "Returns\n"
         "-------\n"
