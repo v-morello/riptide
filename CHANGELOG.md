@@ -4,11 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Development
+## 0.4.0 - 2026-12-31
+
+Float16 periodogram computation by default; halves memory bandwidth use makes searches substantially faster especially in the high folding bin regime.
 
 ### Added
 
+- `half_precision` argument in `riptide.ffa_search()` and `riptide.libcpp.periodogram()`, and `half_precision` option in the `ffa_search` section of pipeline search ranges. Defaults to `True`.
+- Low-level float16 functions in `riptide.libcpp`: `ffa2_float16()`, `snr2_float16()`, `scale_and_downsample_float16()` and `normalise_and_float16_convert()`.
 - Set `harmonic_flagging.enable` to `False` to skip pairwise harmonic tests in the pipeline.
+
+### Changed
+
+- Periodograms are now computed with float16 downsampling and FFA transform buffers by default. S/N values may differ slightly from previous versions. Set `half_precision=False` to use float32 as before.
 
 ## 0.3.4 - 2026-12-29
 

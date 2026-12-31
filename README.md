@@ -12,6 +12,9 @@ __riptide__ ("sea**r**ch**i**ng for **p**ulsars in the **ti**me **d**omain") is 
 If using ``riptide`` contributes to a project that leads to a scientific publication, please cite the article:  
 ["Optimal periodicity searching: Revisiting the Fast Folding Algorithm for large scale pulsar surveys"](https://arxiv.org/abs/2004.03701)
 
+## Acknowledgements
+
+``riptide`` uses the [half library by Christian Rau](https://sourceforge.net/projects/half) to enable accelerated computations using half-precision floating-point arithmetic.
 
 ## Sensitivity of the FFA
 
