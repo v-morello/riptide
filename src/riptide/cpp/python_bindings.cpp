@@ -93,7 +93,8 @@ py::array_t<float> snr2_typed(
     const size_t num_widths = widths.size();
 
     riptide::check_noise_moments(noisevar, noisecov1);
-    riptide::check_trial_widths(widths.data(0), num_widths, cols);
+    const riptide::Span<const size_t> trial_widths(widths.data(0), num_widths);
+    riptide::check_trial_widths(trial_widths, cols);
 
     auto arr_output = new_cstyle_array<float>({rows, num_widths});
 
@@ -101,8 +102,7 @@ py::array_t<float> snr2_typed(
         x.data(0, 0),
         rows,
         cols,
-        widths.data(0),
-        num_widths,
+        trial_widths,
         noisevar,
         noisecov1,
         arr_output.mutable_data(0, 0)

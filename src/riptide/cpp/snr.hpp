@@ -9,6 +9,7 @@
 
 #include "checks.hpp"
 #include "float16.hpp"
+#include "span.hpp"
 
 namespace riptide {
 
@@ -60,8 +61,8 @@ inline void check_noise_moments(double noisevar, double noisecov1) {
 }
 
 /** Validate that every trial width is in `(0, bins)`; throw if not. */
-inline void check_trial_widths(const size_t *widths, size_t num_widths, size_t bins) {
-    const bool all_valid = std::all_of(widths, widths + num_widths, [bins](size_t w) {
+inline void check_trial_widths(Span<const size_t> widths, size_t bins) {
+    const bool all_valid = std::all_of(widths.begin(), widths.end(), [bins](size_t w) {
         return w > 0 && w < bins;
     });
 
@@ -83,20 +84,13 @@ inline void check_trial_widths(const size_t *widths, size_t num_widths, size_t b
 class FastSnr {
   public:
     /**
-     * @param widths Array of trial widths.
-     * @param num_widths Number of trial widths.
+     * @param widths Trial widths.
      * @param nbins Number of bins in the profile.
      * @param noisevar Variance of each folded-profile bin.
      * @param noisecov1 Circular covariance between adjacent folded-profile bins.
      */
-    FastSnr(
-        const size_t *widths,
-        size_t num_widths,
-        size_t nbins,
-        double noisevar,
-        double noisecov1
-    )
-        : widths_(widths, widths + num_widths),
+    FastSnr(Span<const size_t> widths, size_t nbins, double noisevar, double noisecov1)
+        : widths_(widths.begin(), widths.end()),
           width_max_(*std::max_element(widths_.begin(), widths_.end())) {
         b_.reserve(widths_.size());
         hplusb_.reserve(widths_.size());
@@ -163,13 +157,13 @@ inline void snr2_portable(
     const T *__restrict__ input,
     size_t rows,
     size_t cols,
-    const size_t *widths,
-    size_t num_widths,
+    Span<const size_t> widths,
     double noisevar,
     double noisecov1,
     float *__restrict__ out
 ) {
-    const FastSnr fast_snr(widths, num_widths, cols, noisevar, noisecov1);
+    const size_t num_widths = widths.size();
+    const FastSnr fast_snr(widths, cols, noisevar, noisecov1);
     std::vector<float> prefix(cols + fast_snr.width_max());
     std::vector<float> converted;
 
@@ -370,19 +364,19 @@ inline void snr2_avx_batch8(
     const T *__restrict__ input,
     size_t rows,
     size_t cols,
-    const size_t *widths,
-    size_t num_widths,
+    Span<const size_t> widths,
     double noisevar,
     double noisecov1,
     float *__restrict__ out
 ) {
     // The transpose needs at least 8 bins.
     if (cols < 8) {
-        snr2_portable(input, rows, cols, widths, num_widths, noisevar, noisecov1, out);
+        snr2_portable(input, rows, cols, widths, noisevar, noisecov1, out);
         return;
     }
 
-    const FastSnr fast_snr(widths, num_widths, cols, noisevar, noisecov1);
+    const size_t num_widths = widths.size();
+    const FastSnr fast_snr(widths, cols, noisevar, noisecov1);
     const size_t width_max = fast_snr.width_max();
 
     // Scratch space, reused by every batch: one Float8 per prefix sum.
@@ -432,7 +426,6 @@ inline void snr2_avx_batch8(
             rows - row,
             cols,
             widths,
-            num_widths,
             noisevar,
             noisecov1,
             out + row * num_widths
@@ -452,7 +445,6 @@ inline void snr2_avx_batch8(
  * @param cols Number of bins per profile.
  * @param widths Trial widths; each must be greater than 0 and less than
  *               `cols`.
- * @param num_widths Number of trial widths.
  * @param noisevar Variance of each folded-profile bin.
  * @param noisecov1 Circular covariance between adjacent folded-profile bins.
  * @param out Output buffer with capacity for `rows * num_widths` values.
@@ -462,8 +454,7 @@ inline void snr2(
     const T *__restrict__ input,
     size_t rows,
     size_t cols,
-    const size_t *widths,
-    size_t num_widths,
+    Span<const size_t> widths,
     double noisevar,
     double noisecov1,
     float *__restrict__ out
@@ -474,9 +465,9 @@ inline void snr2(
     );
 
 #if RIPTIDE_FLOAT16_USE_SIMD
-    snr2_avx_batch8(input, rows, cols, widths, num_widths, noisevar, noisecov1, out);
+    snr2_avx_batch8(input, rows, cols, widths, noisevar, noisecov1, out);
 #else
-    snr2_portable(input, rows, cols, widths, num_widths, noisevar, noisecov1, out);
+    snr2_portable(input, rows, cols, widths, noisevar, noisecov1, out);
 #endif
 }
 

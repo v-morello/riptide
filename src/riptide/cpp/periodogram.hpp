@@ -303,8 +303,7 @@ void process_octave(
             workspace.transform_output.get(),
             tspec.rows_eval,
             tspec.bins,
-            input.widths().data(),
-            num_widths,
+            input.widths(),
             tspec.rows * target_variance,
             tspec.rows * snr_noisecov1,
             output.snr + tspec.output_offset * num_widths
@@ -352,9 +351,7 @@ void compute_periodogram(
 
     for (const auto &octave : octaves) {
         for (const auto &tspec : octave.transform_specs) {
-            check_trial_widths(
-                input.widths().data(), input.widths().size(), tspec.bins
-            );
+            check_trial_widths(input.widths(), tspec.bins);
         }
     }
 
