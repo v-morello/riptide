@@ -264,7 +264,7 @@ py::array_t<float16> normalise_and_float16_convert(
 }
 
 PYBIND11_MODULE(libcpp, m) {
-    m.attr("FLOAT16_TARGET_NOISE_STDDEV") = FLOAT16_TARGET_NOISE_STDDEV;
+    m.attr("FLOAT16_TARGET_NOISE_STDDEV") = riptide::kFloat16TargetNoiseStddev;
 
     m.def(
         "ffa2",

@@ -220,8 +220,7 @@ template <typename T> class PeriodogramInput {
     )
         : widths_(std::move(widths)),
           noisevar_(
-              static_cast<double>(FLOAT16_TARGET_NOISE_STDDEV) *
-              FLOAT16_TARGET_NOISE_STDDEV
+              static_cast<double>(kFloat16TargetNoiseStddev) * kFloat16TargetNoiseStddev
           ) {
         detail::require(input_noise_variance > 0.0, "input_noise_variance must be > 0");
         data_.resize(num_samples);

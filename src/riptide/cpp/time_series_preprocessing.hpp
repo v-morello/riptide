@@ -12,6 +12,8 @@
 #include "checks.hpp"
 #include "float16.hpp"
 
+namespace riptide {
+
 // Normalize input time series to zero mean and a noise standard deviation of 1/32.
 // This is the smallest safe scale: float16 values below about 6.1e-5 are
 // subnormal and lose relative precision, but with unit-variance noise scaled
@@ -19,9 +21,7 @@
 // error compared with the noise. For a 1-million-row FFA transform and a
 // one-sample pulse, the integrated noise standard deviation is 31; under the
 // clipping policy, this caps one-bin S/N at about 2100 (2.1 sigma in one row).
-#define FLOAT16_TARGET_NOISE_STDDEV 0.03125f
-
-namespace riptide {
+inline constexpr float kFloat16TargetNoiseStddev = 0.03125f;
 
 /** Validate that `factor` satisfies `1 <= factor <= num_samples`. */
 inline void check_downsampling_factor(size_t num_samples, double factor) {
@@ -164,9 +164,8 @@ inline void normalise_impl(
     );
 
     const float offset = static_cast<float>(input_offset);
-    const float scale = static_cast<float>(
-        FLOAT16_TARGET_NOISE_STDDEV / std::sqrt(input_noise_variance)
-    );
+    const float scale =
+        static_cast<float>(kFloat16TargetNoiseStddev / std::sqrt(input_noise_variance));
     size_t i = 0;
 
 #if RIPTIDE_FLOAT16_USE_SIMD
@@ -198,9 +197,8 @@ inline void normalise_impl(
     );
 
     const float offset = static_cast<float>(input_offset);
-    const float scale = static_cast<float>(
-        FLOAT16_TARGET_NOISE_STDDEV / std::sqrt(input_noise_variance)
-    );
+    const float scale =
+        static_cast<float>(kFloat16TargetNoiseStddev / std::sqrt(input_noise_variance));
     size_t i = 0;
 
 #if RIPTIDE_FLOAT16_USE_SIMD
