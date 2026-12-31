@@ -231,9 +231,25 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
     size_t bins_max,
     size_t num_threads,
     double input_offset,
-    double input_noise_variance
+    double input_noise_variance,
+    bool half_precision
 ) {
-    return periodogram_impl<float16>(
+    if (half_precision) {
+        return periodogram_impl<float16>(
+            arr_data,
+            tsamp,
+            arr_widths,
+            period_min,
+            period_max,
+            bins_min,
+            bins_max,
+            num_threads,
+            input_offset,
+            input_noise_variance
+        );
+    }
+
+    return periodogram_impl<float>(
         arr_data,
         tsamp,
         arr_widths,
@@ -472,6 +488,7 @@ PYBIND11_MODULE(libcpp, m) {
         py::arg("num_threads") = 1,
         py::arg("input_offset") = 0.0,
         py::arg("input_noise_variance") = 1.0,
+        py::arg("half_precision") = false,
         "Compute an FFA periodogram for a time series.\n"
         "\n"
         "Parameters\n"
@@ -507,6 +524,9 @@ PYBIND11_MODULE(libcpp, m) {
         "model only; it does not rescale input data. The default is 1.0, "
         "appropriate for callers that already normalized their data. It must "
         "compare greater than zero; finiteness is not checked.\n"
+        "half_precision : bool, optional\n"
+        "    Use float16 for downsampling and FFA transform buffers. Input data "
+        "must still be float32. The default is False, which computes in float32.\n"
         "\n"
         "Returns\n"
         "-------\n"

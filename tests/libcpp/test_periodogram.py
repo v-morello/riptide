@@ -43,7 +43,11 @@ def _run_periodogram(time_series: NDArray, **kwargs):
 
 
 def _assert_output_matches_reference(
-    periods: NDArray, foldbins: NDArray, snrs: NDArray, reference_data: ReferenceData
+    periods: NDArray,
+    foldbins: NDArray,
+    snrs: NDArray,
+    reference_data: ReferenceData,
+    half_precision: bool = False,
 ):
     ref_periods, ref_foldbins, ref_snrs = (
         reference_data.periods,
@@ -51,18 +55,19 @@ def _assert_output_matches_reference(
         reference_data.snrs,
     )
     assert np.array_equal(foldbins, ref_foldbins), "Foldbins do not match reference"
+    assert periods.dtype == np.float64
+    assert foldbins.dtype == np.uint32
+    assert snrs.dtype == np.float32
 
     # Periods are double precision and the tolerance should be very tight
-    assert np.allclose(
-        periods, ref_periods, rtol=1e-9, atol=1e-9
-    ), "Periods do not match reference"
+    assert np.allclose(periods, ref_periods, rtol=1e-9, atol=1e-9), (
+        "Periods do not match reference"
+    )
 
-    # SNRs are single precision and exact values matter much less
-    # Tolerances are adjusted to the fact that downsampling and FFA transforms
-    # are now internally run in float16 precision with round-toward-zero.
-    assert np.allclose(
-        snrs, ref_snrs, rtol=1e-3, atol=0.03
-    ), "SNRs do not match reference"
+    snr_atol = 0.03 if half_precision else 1e-3
+    assert np.allclose(snrs, ref_snrs, rtol=1e-3, atol=snr_atol), (
+        "SNRs do not match reference"
+    )
 
 
 @pytest.fixture
@@ -81,20 +86,38 @@ def reference_data() -> ReferenceData:
 @pytest.mark.parametrize(
     "num_threads", NUM_THREADS_TRIALS, ids=[f"threads={n}" for n in NUM_THREADS_TRIALS]
 )
-def test_libcpp_periodogram_computation_against_reference_data(
+def test_libcpp_periodogram_matches_reference_at_default_float32_precision(
     reference_data: ReferenceData, num_threads: int
 ):
-    """Test the periodogram function against reference data."""
+    """Use float32 by default and match the original periodogram reference."""
     periods, foldbins, snrs = _run_periodogram(
         reference_data.time_series, num_threads=num_threads
     )
     _assert_output_matches_reference(periods, foldbins, snrs, reference_data)
 
 
-def test_libcpp_periodogram_takes_input_offset_and_variance_into_account(
-    reference_data: ReferenceData,
+@pytest.mark.parametrize(
+    "num_threads", NUM_THREADS_TRIALS, ids=[f"threads={n}" for n in NUM_THREADS_TRIALS]
+)
+def test_libcpp_periodogram_matches_reference_when_half_precision_is_enabled(
+    reference_data: ReferenceData, num_threads: int
 ):
-    """Ensure the periodogram calculation respects input offset and noise variance."""
+    """Retain the float16 calculation when explicitly requested."""
+    periods, foldbins, snrs = _run_periodogram(
+        reference_data.time_series,
+        num_threads=num_threads,
+        half_precision=True,
+    )
+    _assert_output_matches_reference(
+        periods, foldbins, snrs, reference_data, half_precision=True
+    )
+
+
+@pytest.mark.parametrize("half_precision", [False, True], ids=["float32", "float16"])
+def test_libcpp_periodogram_accounts_for_input_offset_and_variance(
+    reference_data: ReferenceData, half_precision: bool
+):
+    """Preserve reference S/N after applying an offset and input noise variance."""
     data = reference_data.time_series
     input_offset = 123.4
     input_noise_variance = 0.0567
@@ -105,25 +128,41 @@ def test_libcpp_periodogram_takes_input_offset_and_variance_into_account(
         modified_data,
         input_offset=input_offset,
         input_noise_variance=input_noise_variance,
+        half_precision=half_precision,
     )
-    _assert_output_matches_reference(periods, foldbins, snrs, reference_data)
+    _assert_output_matches_reference(
+        periods,
+        foldbins,
+        snrs,
+        reference_data,
+        half_precision=half_precision,
+    )
 
 
+@pytest.mark.parametrize("half_precision", [False, True], ids=["float32", "float16"])
 def test_libcpp_periodogram_raises_value_error_when_num_threads_is_zero(
-    reference_data: ReferenceData,
+    reference_data: ReferenceData, half_precision: bool
 ):
     """Reject a zero worker count with ValueError."""
     with pytest.raises(ValueError, match="num_threads must be > 0"):
-        _run_periodogram(reference_data.time_series, num_threads=0)
+        _run_periodogram(
+            reference_data.time_series,
+            num_threads=0,
+            half_precision=half_precision,
+        )
 
 
+@pytest.mark.parametrize("half_precision", [False, True], ids=["float32", "float16"])
 @pytest.mark.parametrize("input_noise_variance", [0.0, -1.0])
 def test_libcpp_periodogram_raises_value_error_when_input_noise_variance_is_invalid(
     reference_data: ReferenceData,
     input_noise_variance: float,
+    half_precision: bool,
 ):
     """Reject non-positive input noise variances."""
     with pytest.raises(ValueError, match="input_noise_variance must be > 0"):
         _run_periodogram(
-            reference_data.time_series, input_noise_variance=input_noise_variance
+            reference_data.time_series,
+            input_noise_variance=input_noise_variance,
+            half_precision=half_precision,
         )
