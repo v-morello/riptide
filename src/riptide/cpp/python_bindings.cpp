@@ -48,41 +48,35 @@ py::array_t<T> new_cstyle_array(std::initializer_list<size_t> shape) {
     return py::array_t<T, py::array::c_style>(shape);
 }
 
-template <typename T> void assert_c_contiguous(py::array_t<T> arr) {
-    const bool b = arr.flags() & py::detail::npy_api::NPY_ARRAY_C_CONTIGUOUS_;
-    if (!b) {
+// Return an unchecked read-only view of a numpy array of dimension N, after
+// verifying that it is C-contiguous.
+template <py::ssize_t N, typename T> auto contiguous_view(const py::array_t<T> &arr) {
+    const bool is_contiguous =
+        arr.flags() & py::detail::npy_api::NPY_ARRAY_C_CONTIGUOUS_;
+    if (!is_contiguous) {
         throw std::invalid_argument("Input numpy array must be contiguous in memory");
     }
+    return arr.template unchecked<N>();
 }
 
-py::array_t<float> ffa2(py::array_t<float> arr_input) {
-    assert_c_contiguous(arr_input);
-    auto input = arr_input.unchecked<2>();
+template <typename T> py::array_t<T> ffa2_typed(py::array_t<T> arr_input) {
+    auto input = contiguous_view<2>(arr_input);
     const size_t rows = input.shape(0);
     const size_t cols = input.shape(1);
 
-    std::unique_ptr<float[]> temp(new float[rows * cols]);
-    auto output = new_cstyle_array<float>({rows, cols});
+    std::unique_ptr<T[]> temp(new T[rows * cols]);
+    auto output = new_cstyle_array<T>({rows, cols});
 
     riptide::transform(
         input.data(0, 0), rows, cols, temp.get(), output.mutable_data(0, 0)
     );
     return output;
 }
+
+py::array_t<float> ffa2(py::array_t<float> arr_input) { return ffa2_typed(arr_input); }
 
 py::array_t<float16> ffa2_float16(py::array_t<float16> arr_input) {
-    assert_c_contiguous(arr_input);
-    auto input = arr_input.unchecked<2>();
-    const size_t rows = input.shape(0);
-    const size_t cols = input.shape(1);
-
-    std::unique_ptr<float16[]> temp(new float16[rows * cols]);
-    auto output = new_cstyle_array<float16>({rows, cols});
-
-    riptide::transform(
-        input.data(0, 0), rows, cols, temp.get(), output.mutable_data(0, 0)
-    );
-    return output;
+    return ffa2_typed(arr_input);
 }
 
 template <typename T>
@@ -92,13 +86,10 @@ py::array_t<float> snr2_typed(
     double noisevar,
     double noisecov1
 ) {
-    assert_c_contiguous(arr_x);
-    assert_c_contiguous(arr_widths);
-    auto x = arr_x.template unchecked<2>();
+    auto x = contiguous_view<2>(arr_x);
+    auto widths = contiguous_view<1>(arr_widths);
     const size_t rows = x.shape(0);
     const size_t cols = x.shape(1);
-
-    auto widths = arr_widths.unchecked<1>();
     const size_t num_widths = widths.size();
 
     riptide::check_noise_moments(noisevar, noisecov1);
@@ -138,13 +129,11 @@ py::array_t<float> snr2_float16(
 }
 
 py::array_t<float> downsample(py::array_t<float> arr_x, double f) {
-    assert_c_contiguous(arr_x);
-    auto x = arr_x.unchecked<1>();
+    auto x = contiguous_view<1>(arr_x);
     const size_t size = x.size();
 
     riptide::check_downsampling_factor(size, f);
 
-    // Allocate output array
     const size_t outsize = riptide::downsampled_size(size, f);
     auto output = new_cstyle_array<float>({outsize});
 
@@ -157,8 +146,7 @@ py::array_t<float> downsample(py::array_t<float> arr_x, double f) {
 py::array_t<float16> scale_and_downsample_float16(
     py::array_t<float16> arr_input, double scale, double factor
 ) {
-    assert_c_contiguous(arr_input);
-    auto input = arr_input.unchecked<1>();
+    auto input = contiguous_view<1>(arr_input);
     const size_t size = input.size();
 
     riptide::check_downsampling_factor(size, factor);
@@ -172,49 +160,31 @@ py::array_t<float16> scale_and_downsample_float16(
     return output;
 }
 
+using PeriodogramResult =
+    std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>>;
+
 template <typename T>
-std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>>
-periodogram_impl(
-    py::array_t<float> arr_data,
-    double tsamp,
-    py::array_t<size_t> arr_widths,
-    double period_min,
-    double period_max,
-    size_t bins_min,
-    size_t bins_max,
+PeriodogramResult periodogram_typed(
+    const float *data,
+    const riptide::PeriodogramConfig &config,
+    std::vector<size_t> trial_widths,
     size_t num_threads,
     double input_offset,
     double input_noise_variance
 ) {
-    assert_c_contiguous(arr_data);
-    assert_c_contiguous(arr_widths);
-    auto data = arr_data.unchecked<1>();
-    size_t size = data.size();
-    auto widths = arr_widths.unchecked<1>();
-    size_t num_widths = widths.size();
-    std::vector<size_t> trial_widths(num_widths);
-    for (size_t i = 0; i < num_widths; ++i)
-        trial_widths[i] = widths(i);
     const riptide::PeriodogramInput<T> periodogram_input(
-        data.data(0),
-        size,
-        input_offset,
-        input_noise_variance,
-        std::move(trial_widths)
+        data, config.size, input_offset, input_noise_variance, std::move(trial_widths)
     );
 
-    const riptide::PeriodogramPlan plan(riptide::PeriodogramConfig{
-        size, tsamp, period_min, period_max, bins_min, bins_max, num_widths});
+    const riptide::PeriodogramPlan plan(config);
     const size_t length = plan.total_periods();
 
     auto periods = new_cstyle_array<double>({length});
     auto foldbins = new_cstyle_array<uint32_t>({length});
-    auto snrs = new_cstyle_array<float>({length, num_widths});
+    auto snrs = new_cstyle_array<float>({length, config.num_widths});
 
     riptide::PeriodogramOutputView output{
-        periods.mutable_data(0),
-        foldbins.mutable_data(0),
-        snrs.mutable_data(0)};
+        periods.mutable_data(0), foldbins.mutable_data(0), snrs.mutable_data(0)};
     {
         py::gil_scoped_release release;
         riptide::compute_periodogram(plan, periodogram_input, output, num_threads);
@@ -223,7 +193,7 @@ periodogram_impl(
     return std::make_tuple(periods, foldbins, snrs);
 }
 
-std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> periodogram(
+PeriodogramResult periodogram(
     py::array_t<float> arr_data,
     double tsamp,
     py::array_t<size_t> arr_widths,
@@ -236,29 +206,34 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
     double input_noise_variance,
     bool half_precision
 ) {
+    auto data = contiguous_view<1>(arr_data);
+    auto widths = contiguous_view<1>(arr_widths);
+    const size_t num_widths = widths.size();
+    std::vector<size_t> trial_widths(widths.data(0), widths.data(0) + num_widths);
+
+    const riptide::PeriodogramConfig config{
+        static_cast<size_t>(data.size()),
+        tsamp,
+        period_min,
+        period_max,
+        bins_min,
+        bins_max,
+        num_widths};
+
     if (half_precision) {
-        return periodogram_impl<float16>(
-            arr_data,
-            tsamp,
-            arr_widths,
-            period_min,
-            period_max,
-            bins_min,
-            bins_max,
+        return periodogram_typed<float16>(
+            data.data(0),
+            config,
+            std::move(trial_widths),
             num_threads,
             input_offset,
             input_noise_variance
         );
     }
-
-    return periodogram_impl<float>(
-        arr_data,
-        tsamp,
-        arr_widths,
-        period_min,
-        period_max,
-        bins_min,
-        bins_max,
+    return periodogram_typed<float>(
+        data.data(0),
+        config,
+        std::move(trial_widths),
         num_threads,
         input_offset,
         input_noise_variance
@@ -266,8 +241,7 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
 }
 
 py::array_t<float> running_median(py::array_t<float> arr_x, size_t width) {
-    assert_c_contiguous(arr_x);
-    auto x = arr_x.unchecked<1>();
+    auto x = contiguous_view<1>(arr_x);
     const size_t size = x.size();
 
     auto output = new_cstyle_array<float>({size});
@@ -279,8 +253,7 @@ py::array_t<float> running_median(py::array_t<float> arr_x, size_t width) {
 py::array_t<float16> normalise_and_float16_convert(
     py::array_t<float> arr_input, double input_offset, double input_noise_variance
 ) {
-    assert_c_contiguous(arr_input);
-    auto input = arr_input.unchecked<1>();
+    auto input = contiguous_view<1>(arr_input);
     const size_t size = input.size();
 
     auto output = new_cstyle_array<float16>({size});
