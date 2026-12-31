@@ -8,10 +8,11 @@
 #include <vector>
 
 namespace riptide {
+namespace detail {
 
 /** Partition the inclusive range around the selected pivot. */
 inline size_t
-partition(float *__restrict__ data, size_t start, size_t end, size_t ipiv) {
+quickselect_partition(float *__restrict__ data, size_t start, size_t end, size_t ipiv) {
     const float pivot = data[ipiv];
 
     // Temporarily place pivot at the end
@@ -32,21 +33,21 @@ partition(float *__restrict__ data, size_t start, size_t end, size_t ipiv) {
 }
 
 /** Return the n-th element in `data` within the inclusive range `[start, end]`. */
-inline float nth_element(float *__restrict__ data, size_t start, size_t end, size_t n) {
+inline float quickselect(float *__restrict__ data, size_t start, size_t end, size_t n) {
     if (start == end)
         return data[start];
 
     // NOTE: Using end as pivot index is fastest
-    const size_t j = partition(data, start, end, end);
+    const size_t j = quickselect_partition(data, start, end, end);
 
     if (j == n)
         return data[j];
 
     else if (j < n)
-        return nth_element(data, j + 1, end, n);
+        return quickselect(data, j + 1, end, n);
 
     else // j > n
-        return nth_element(data, start, j - 1, n);
+        return quickselect(data, start, j - 1, n);
 }
 
 /** Maintain a fixed-width window and compute its median. */
@@ -80,10 +81,12 @@ class RunningMedian {
         std::copy(ring.begin(), ring.end(), buffer.begin());
 
         // return new median
-        return nth_element(buffer.data(), 0, width - 1, width / 2);
+        return quickselect(buffer.data(), 0, width - 1, width / 2);
     }
 
 }; // RunningMedian
+
+} // namespace detail
 
 /**
  * Compute the centered running median, repeating the edge values to pad the
@@ -105,7 +108,7 @@ inline void running_median(
         throw std::invalid_argument("width must be < size");
 
     const size_t half = width / 2;
-    auto rmed = RunningMedian(width);
+    auto rmed = detail::RunningMedian(width);
 
     // Initialize by pushing:
     // * 'half' copies of data[0]
