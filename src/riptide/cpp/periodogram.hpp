@@ -210,12 +210,49 @@ class PeriodogramPlan {
 };
 
 /**
- * Views of the input and output arrays for the periodogram computation.
+ * Owned float32 input data and its trial widths and noise statistics.
+ */
+class PeriodogramInput {
+  public:
+    PeriodogramInput(
+        const float *data_float32,
+        size_t num_samples,
+        double input_offset,
+        double input_noise_variance,
+        std::vector<size_t> widths
+    )
+        : widths_(std::move(widths)), input_offset_(input_offset),
+          noisevar_(input_noise_variance) {
+        check_arg(input_noise_variance > 0.0, "input_noise_variance must be > 0");
+        data_float32_.reserve(num_samples);
+        for (size_t i = 0; i < num_samples; ++i)
+            data_float32_.push_back(data_float32[i]);
+    }
+
+    /** Return the owned float32 input samples. */
+    const std::vector<float> &data_float32() const noexcept { return data_float32_; }
+
+    /** Return the owned trial pulse widths. */
+    const std::vector<size_t> &widths() const noexcept { return widths_; }
+
+    /** Return the constant input offset to subtract during downsampling. */
+    double input_offset() const noexcept { return input_offset_; }
+
+    /** Return the input noise variance. */
+    double noisevar() const noexcept { return noisevar_; }
+
+  private:
+    std::vector<float> data_float32_;
+    std::vector<size_t> widths_;
+    double input_offset_;
+    double noisevar_;
+};
+
+/**
+ * Views of the output arrays for the periodogram computation.
  * Array sizes are stored in PeriodogramPlan.
  */
-struct PeriodogramArraysView {
-    const float *data;    ///< Pointer to the input time-series data.
-    const size_t *widths; ///< Array of trial pulse widths.
+struct PeriodogramOutputView {
     double *periods;      ///< Output array for trial periods.
     uint32_t *foldbins;   ///< Output array for fold bins.
     float *snr;           ///< Output array for signal-to-noise ratios.
@@ -238,24 +275,23 @@ struct PeriodogramWorkspace {
 void process_octave(
     const PeriodogramPlan &plan,
     const OctaveSpec &octave,
-    double input_offset,
-    double input_noise_variance,
-    PeriodogramArraysView arrays,
+    const PeriodogramInput &input,
+    PeriodogramOutputView output,
     PeriodogramWorkspace &workspace
 ) {
-    const size_t num_widths = plan.config().num_widths;
+    const size_t num_widths = input.widths().size();
     center_and_downsample(
-        arrays.data,
+        input.data_float32().data(),
         plan.config().size,
         octave.factor,
-        input_offset,
+        input.input_offset(),
         workspace.downsample.get()
     );
-    const float *input = workspace.downsample.get();
+    const float *downsampled_input = workspace.downsample.get();
 
     for (const auto &tspec : octave.transform_specs) {
         transform(
-            input,
+            downsampled_input,
             tspec.rows,
             tspec.bins,
             workspace.transform_temp.get(),
@@ -266,18 +302,18 @@ void process_octave(
             workspace.transform_output.get(),
             tspec.rows_eval,
             tspec.bins,
-            arrays.widths,
+            input.widths().data(),
             num_widths,
-            tspec.rows * (octave.noisevar * input_noise_variance),
-            tspec.rows * (octave.noisecov1 * input_noise_variance),
-            arrays.snr + tspec.output_offset * num_widths
+            tspec.rows * (octave.noisevar * input.noisevar()),
+            tspec.rows * (octave.noisecov1 * input.noisevar()),
+            output.snr + tspec.output_offset * num_widths
         );
 
         for (size_t s = 0; s < tspec.rows_eval; ++s) {
             const size_t output_index = tspec.output_offset + s;
-            arrays.periods[output_index] =
+            output.periods[output_index] =
                 octave.tau * trial_period_samples(tspec.rows, tspec.bins, s);
-            arrays.foldbins[output_index] = tspec.bins;
+            output.foldbins[output_index] = tspec.bins;
         }
     }
 }
@@ -286,26 +322,37 @@ void process_octave(
  * Execute a precomputed periodogram plan in parallel.
  *
  * @param plan Precomputed search schedule to execute.
- * @param arrays Views of the input and output arrays.
+ * @param input Owned input data and associated search values.
+ * @param output Views of the output arrays.
  * @param max_threads Maximum worker count; must be positive.
- * @param input_offset Constant input value to subtract before processing.
- * @param input_noise_variance Variance of the background input noise.
- * @throws std::invalid_argument If an input statistic is invalid or
+ * @throws std::invalid_argument If the input does not match the plan or
  *                               `max_threads` is zero.
  */
 void compute_periodogram(
     const PeriodogramPlan &plan,
-    PeriodogramArraysView arrays,
-    size_t max_threads,
-    double input_offset = 0.0,
-    double input_noise_variance = 1.0
+    const PeriodogramInput &input,
+    PeriodogramOutputView output,
+    size_t max_threads
 ) {
     check_arg(max_threads > 0, "num_threads must be > 0");
-    check_arg(input_noise_variance > 0.0, "input_noise_variance must be > 0");
+    check_arg(
+        input.data_float32().size() == plan.config().size,
+        "input data length must match PeriodogramConfig.size"
+    );
+    check_arg(
+        input.widths().size() == plan.config().num_widths,
+        "input widths count must match PeriodogramConfig.num_widths"
+    );
 
     const auto &octaves = plan.octaves();
     if (octaves.empty())
         return;
+
+    for (const auto &octave : octaves) {
+        for (const auto &tspec : octave.transform_specs) {
+            check_trial_widths(input.widths().data(), input.widths().size(), tspec.bins);
+        }
+    }
 
     std::atomic<size_t> next{0};
     auto worker = [&] {
@@ -315,9 +362,8 @@ void compute_periodogram(
                 process_octave(
                     plan,
                     octaves[i],
-                    input_offset,
-                    input_noise_variance,
-                    arrays,
+                    input,
+                    output,
                     workspace
                 );
         } catch (...) {

@@ -6,6 +6,8 @@
 #include <memory>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 #include "periodogram.hpp"
 #include "running_median.hpp"
@@ -186,6 +188,16 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
     size_t size = data.size();
     auto widths = arr_widths.unchecked<1>();
     size_t num_widths = widths.size();
+    std::vector<size_t> trial_widths(num_widths);
+    for (size_t i = 0; i < num_widths; ++i)
+        trial_widths[i] = widths(i);
+    const riptide::PeriodogramInput periodogram_input(
+        data.data(0),
+        size,
+        input_offset,
+        input_noise_variance,
+        std::move(trial_widths)
+    );
 
     const riptide::PeriodogramPlan plan(riptide::PeriodogramConfig{
         size, tsamp, period_min, period_max, bins_min, bins_max, num_widths});
@@ -195,17 +207,13 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
     auto foldbins = new_cstyle_array<uint32_t>({length});
     auto snrs = new_cstyle_array<float>({length, num_widths});
 
-    riptide::PeriodogramArraysView arrays{
-        data.data(0),
-        widths.data(0),
+    riptide::PeriodogramOutputView output{
         periods.mutable_data(0),
         foldbins.mutable_data(0),
         snrs.mutable_data(0)};
     {
         py::gil_scoped_release release;
-        riptide::compute_periodogram(
-            plan, arrays, num_threads, input_offset, input_noise_variance
-        );
+        riptide::compute_periodogram(plan, periodogram_input, output, num_threads);
     }
 
     return std::make_tuple(periods, foldbins, snrs);
