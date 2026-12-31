@@ -99,10 +99,10 @@ def test_libcpp_periodogram_takes_input_offset_and_variance_into_account(
 ):
     """Ensure the periodogram calculation respects input offset and noise variance."""
     data = reference_data.time_series
-    input_offset = 1.23
-    input_noise_variance = 0.456
+    input_offset = 123.4
+    input_noise_variance = 0.0567
 
-    modified_data = (data + input_offset) * np.sqrt(input_noise_variance)
+    modified_data = data * np.sqrt(input_noise_variance) + input_offset
 
     periods, foldbins, snrs = _run_periodogram(
         modified_data,
