@@ -170,7 +170,9 @@ py::array_t<float16> scale_and_downsample_float16(
     return output;
 }
 
-std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> periodogram(
+template <typename T>
+std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>>
+periodogram_impl(
     py::array_t<float> arr_data,
     double tsamp,
     py::array_t<size_t> arr_widths,
@@ -191,7 +193,7 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
     std::vector<size_t> trial_widths(num_widths);
     for (size_t i = 0; i < num_widths; ++i)
         trial_widths[i] = widths(i);
-    const riptide::PeriodogramInput periodogram_input(
+    const riptide::PeriodogramInput<T> periodogram_input(
         data.data(0),
         size,
         input_offset,
@@ -217,6 +219,32 @@ std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> perio
     }
 
     return std::make_tuple(periods, foldbins, snrs);
+}
+
+std::tuple<py::array_t<double>, py::array_t<uint32_t>, py::array_t<float>> periodogram(
+    py::array_t<float> arr_data,
+    double tsamp,
+    py::array_t<size_t> arr_widths,
+    double period_min,
+    double period_max,
+    size_t bins_min,
+    size_t bins_max,
+    size_t num_threads,
+    double input_offset,
+    double input_noise_variance
+) {
+    return periodogram_impl<float16>(
+        arr_data,
+        tsamp,
+        arr_widths,
+        period_min,
+        period_max,
+        bins_min,
+        bins_max,
+        num_threads,
+        input_offset,
+        input_noise_variance
+    );
 }
 
 py::array_t<float> running_median(py::array_t<float> arr_x, size_t width) {

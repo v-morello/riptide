@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -210,10 +211,16 @@ class PeriodogramPlan {
 };
 
 /**
- * Normalized float16 input data, trial widths, and nominal noise variance.
+ * Owned periodogram input data, trial widths, and noise variance.
  */
+template <typename T>
 class PeriodogramInput {
   public:
+    static_assert(
+        std::is_same_v<T, float> || std::is_same_v<T, float16>,
+        "Periodogram input type must be float or float16"
+    );
+
     PeriodogramInput(
         const float *data_float32,
         size_t num_samples,
@@ -221,34 +228,43 @@ class PeriodogramInput {
         double input_noise_variance,
         std::vector<size_t> widths
     )
-        : widths_(std::move(widths)),
-          noisevar_(
-              static_cast<double>(FLOAT16_TARGET_NOISE_STDDEV) *
-              FLOAT16_TARGET_NOISE_STDDEV
-          ) {
+        : widths_(std::move(widths)), input_offset_(input_offset),
+          noisevar_(input_noise_variance) {
         check_arg(input_noise_variance > 0.0, "input_noise_variance must be > 0");
-        data_float16_.resize(num_samples);
-        normalise_and_float16_convert(
-            data_float32,
-            num_samples,
-            input_offset,
-            input_noise_variance,
-            data_float16_.data()
-        );
+        data_.resize(num_samples);
+
+        if constexpr (std::is_same_v<T, float>) {
+            std::copy_n(data_float32, num_samples, data_.data());
+        } else {
+            noisevar_ =
+                static_cast<double>(FLOAT16_TARGET_NOISE_STDDEV) *
+                FLOAT16_TARGET_NOISE_STDDEV;
+            normalise_and_float16_convert(
+                data_float32,
+                num_samples,
+                input_offset,
+                input_noise_variance,
+                data_.data()
+            );
+        }
     }
 
-    /** Return the owned normalized float16 input samples. */
-    const std::vector<float16> &data_float16() const noexcept { return data_float16_; }
+    /** Return the owned input samples in the selected computation type. */
+    const std::vector<T> &data() const noexcept { return data_; }
 
     /** Return the owned trial pulse widths. */
     const std::vector<size_t> &widths() const noexcept { return widths_; }
 
-    /** Return the nominal per-sample variance after input normalization. */
+    /** Return the input noise variance in the selected data scale. */
     double noisevar() const noexcept { return noisevar_; }
 
+    /** Return the constant input offset to subtract during downsampling. */
+    double input_offset() const noexcept { return input_offset_; }
+
   private:
-    std::vector<float16> data_float16_;
+    std::vector<T> data_;
     std::vector<size_t> widths_;
+    double input_offset_;
     double noisevar_;
 };
 
@@ -265,41 +281,60 @@ struct PeriodogramOutputView {
 /**
  * Scratch buffers owned by one periodogram worker.
  */
+template <typename T>
 struct PeriodogramWorkspace {
     explicit PeriodogramWorkspace(size_t size)
-        : downsample(new float16[size]), transform_temp(new float16[size]),
-          transform_output(new float16[size]) {}
+        : downsample(new T[size]), transform_temp(new T[size]),
+          transform_output(new T[size]) {}
 
-    std::unique_ptr<float16[]> downsample;
-    std::unique_ptr<float16[]> transform_temp;
-    std::unique_ptr<float16[]> transform_output;
+    std::unique_ptr<T[]> downsample;
+    std::unique_ptr<T[]> transform_temp;
+    std::unique_ptr<T[]> transform_output;
 };
 
 /** Execute one downsampling octave and write its periodogram rows. */
+template <typename T>
 void process_octave(
     const PeriodogramPlan &plan,
     const OctaveSpec &octave,
-    const PeriodogramInput &input,
+    const PeriodogramInput<T> &input,
     PeriodogramOutputView output,
-    PeriodogramWorkspace &workspace
+    PeriodogramWorkspace<T> &workspace
 ) {
     const size_t num_widths = input.widths().size();
 
-    // Produce downsampled data with the standard target float16 variance,
-    // to avoid float16 saturation as much as possible.
-    const double target_variance = FLOAT16_TARGET_NOISE_STDDEV * FLOAT16_TARGET_NOISE_STDDEV;
-    const double scale = std::sqrt(target_variance / (octave.noisevar * input.noisevar()));
-    const double target_noisecov1 = target_variance * (octave.noisecov1 / octave.noisevar);
+    double snr_noisevar;
+    double snr_noisecov1;
+    if constexpr (std::is_same_v<T, float>) {
+        center_and_downsample(
+            input.data().data(),
+            plan.config().size,
+            octave.factor,
+            input.input_offset(),
+            workspace.downsample.get()
+        );
+        snr_noisevar = octave.noisevar * input.noisevar();
+        snr_noisecov1 = octave.noisecov1 * input.noisevar();
+    } else {
+        // Normalize downsampled data to the target float16 variance to avoid
+        // saturation while preserving the original S/N noise model.
+        const double target_variance =
+            FLOAT16_TARGET_NOISE_STDDEV * FLOAT16_TARGET_NOISE_STDDEV;
+        const double scale =
+            std::sqrt(target_variance / (octave.noisevar * input.noisevar()));
+        snr_noisevar = target_variance;
+        snr_noisecov1 = target_variance * (octave.noisecov1 / octave.noisevar);
 
-    scale_and_downsample_float16(
-        input.data_float16().data(),
-        plan.config().size,
-        scale,
-        octave.factor,
-        workspace.downsample.get()
-    );
+        scale_and_downsample_float16(
+            input.data().data(),
+            plan.config().size,
+            scale,
+            octave.factor,
+            workspace.downsample.get()
+        );
+    }
 
-    const float16 *downsampled_input = workspace.downsample.get();
+    const T *downsampled_input = workspace.downsample.get();
 
     for (const auto &tspec : octave.transform_specs) {
         transform(
@@ -316,8 +351,8 @@ void process_octave(
             tspec.bins,
             input.widths().data(),
             num_widths,
-            tspec.rows * target_variance,
-            tspec.rows * target_noisecov1,
+            tspec.rows * snr_noisevar,
+            tspec.rows * snr_noisecov1,
             output.snr + tspec.output_offset * num_widths
         );
 
@@ -340,15 +375,16 @@ void process_octave(
  * @throws std::invalid_argument If the input does not match the plan or
  *                               `max_threads` is zero.
  */
+template <typename T>
 void compute_periodogram(
     const PeriodogramPlan &plan,
-    const PeriodogramInput &input,
+    const PeriodogramInput<T> &input,
     PeriodogramOutputView output,
     size_t max_threads
 ) {
     check_arg(max_threads > 0, "num_threads must be > 0");
     check_arg(
-        input.data_float16().size() == plan.config().size,
+        input.data().size() == plan.config().size,
         "input data length must match PeriodogramConfig.size"
     );
     check_arg(
@@ -369,7 +405,7 @@ void compute_periodogram(
     std::atomic<size_t> next{0};
     auto worker = [&] {
         try {
-            PeriodogramWorkspace workspace(plan.max_samples());
+            PeriodogramWorkspace<T> workspace(plan.max_samples());
             for (size_t i; (i = next++) < octaves.size();)
                 process_octave(
                     plan,
