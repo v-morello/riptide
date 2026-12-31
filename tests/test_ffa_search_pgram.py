@@ -99,3 +99,15 @@ def test_ffa_search_no_downsampling():
         bins_min=bins_min,
         bins_max=bins_max,
     )
+
+
+def test_ffa_search_half_precision_gives_similar_snrs_to_single_precision_with_bright_signal():  # noqa: E501
+    """Disabling half precision changes S/N slightly but not the peak."""
+    ts = TimeSeries.generate(100.0, 0.001, 1.0, amplitude=1000.0)
+    kwargs = {"period_min": 0.8, "period_max": 1.2, "bins_min": 240, "bins_max": 260}
+    _, pgram_f16 = ffa_search(ts, **kwargs)
+    _, pgram_f32 = ffa_search(ts, half_precision=False, **kwargs)
+
+    assert pgram_f16.snrs.shape == pgram_f32.snrs.shape
+    assert not np.array_equal(pgram_f16.snrs, pgram_f32.snrs)
+    assert np.allclose(pgram_f16.snrs, pgram_f32.snrs, rtol=0.01, atol=0.03)
