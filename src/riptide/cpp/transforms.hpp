@@ -18,8 +18,7 @@ add(const float *__restrict__ x,
     std::transform(x, x + size, y, z, std::plus<float>());
 }
 
-/** Add `x` and `y` elementwise, saturating to +/- RIPTIDE_FLOAT16_MAX, and store the
- * result in `z`. */
+/** Add `x` and `y` elementwise and store the result in `z`. */
 inline void
 add(const float16 *__restrict__ x,
     const float16 *__restrict__ y,
@@ -30,8 +29,6 @@ add(const float16 *__restrict__ x,
 #if RIPTIDE_FLOAT16_USE_SIMD
     constexpr size_t kWidth = 8; // 8 floats per __m256
     const size_t simd_end = size - (size % kWidth);
-    const __m256 vmax = _mm256_set1_ps(RIPTIDE_FLOAT16_MAX);
-    const __m256 vmin = _mm256_set1_ps(-RIPTIDE_FLOAT16_MAX);
 
     for (; i < simd_end; i += kWidth) {
         // Unaligned loads of 8 half-precision values each
@@ -39,11 +36,9 @@ add(const float16 *__restrict__ x,
         const __m128i yh = _mm_loadu_si128(reinterpret_cast<const __m128i *>(y + i));
 
         // Widen to float32 and add
-        __m256 sum = _mm256_add_ps(_mm256_cvtph_ps(xh), _mm256_cvtph_ps(yh));
-        // Clip. Keeping `sum` as the second operand preserves NaN
-        sum = _mm256_max_ps(vmin, _mm256_min_ps(vmax, sum));
+        const __m256 sum = _mm256_add_ps(_mm256_cvtph_ps(xh), _mm256_cvtph_ps(yh));
 
-        // Narrow back to float16
+        // Narrow back to float16, saturating finite overflow via round-toward-zero.
         const __m128i zh = _mm256_cvtps_ph(sum, RIPTIDE_FLOAT16_ROUNDING);
         _mm_storeu_si128(reinterpret_cast<__m128i *>(z + i), zh);
     }
@@ -54,7 +49,7 @@ add(const float16 *__restrict__ x,
     // directly, they have abysmal performance compared to float32 arithmetic.
     for (; i < size; ++i) {
         const float sum = static_cast<float>(x[i]) + static_cast<float>(y[i]);
-        z[i] = float16(std::clamp(sum, -RIPTIDE_FLOAT16_MAX, RIPTIDE_FLOAT16_MAX));
+        z[i] = float32_to_float16(sum);
     }
 }
 

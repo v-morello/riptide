@@ -13,10 +13,12 @@ def test_normalise_and_float16_convert():
     data = np.asarray([-1e30, -2, 0, 1, 2, 1e30])
     # Repeated to cover both the SIMD loop (8 elements) and the scalar tail
     data = np.tile(data, 3)
-    fmax = np.finfo(np.float16).max
+    FLOAT16_MAX = np.finfo(np.float16).max
 
     result = normalise_and_float16_convert(data, 1.0, 4.0)
-    expected = np.clip((data - 1) * (FLOAT16_TARGET_NOISE_STDDEV / 2), -fmax, fmax)
+    expected = np.clip(
+        (data - 1) * (FLOAT16_TARGET_NOISE_STDDEV / 2), -FLOAT16_MAX, FLOAT16_MAX
+    )
 
     assert result.dtype == np.float16
     np.testing.assert_array_equal(result, expected.astype(np.float16))

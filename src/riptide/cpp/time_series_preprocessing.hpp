@@ -22,11 +22,6 @@
 
 namespace riptide {
 
-/** Clip to the finite float16 range and convert. NaNs are preserved. */
-inline float16 clip_to_float16(float v) {
-    return float16(std::clamp(v, -RIPTIDE_FLOAT16_MAX, RIPTIDE_FLOAT16_MAX));
-}
-
 /** Validate that `factor` satisfies `1 <= factor <= num_samples`. */
 void check_downsampling_factor(size_t num_samples, double factor) {
     bool valid = (factor >= 1.0) & (factor <= num_samples);
@@ -254,14 +249,10 @@ inline void normalise_and_float16_convert(
     const size_t simd_end = size - (size % kWidth);
     const __m256 voffset = _mm256_set1_ps(offset);
     const __m256 vscale = _mm256_set1_ps(scale);
-    const __m256 vmax = _mm256_set1_ps(RIPTIDE_FLOAT16_MAX);
-    const __m256 vmin = _mm256_set1_ps(-RIPTIDE_FLOAT16_MAX);
 
     for (; i < simd_end; i += kWidth) {
         __m256 v = _mm256_loadu_ps(input + i);
         v = _mm256_mul_ps(_mm256_sub_ps(v, voffset), vscale);
-        // Clip. Keeping `v` as the second operand preserves NaN
-        v = _mm256_max_ps(vmin, _mm256_min_ps(vmax, v));
 
         const __m128i h = _mm256_cvtps_ph(v, RIPTIDE_FLOAT16_ROUNDING);
         _mm_storeu_si128(reinterpret_cast<__m128i *>(output + i), h);
@@ -271,7 +262,7 @@ inline void normalise_and_float16_convert(
     // Scalar fallback, which also handles the SIMD tail
     for (; i < size; ++i) {
         const float v = (input[i] - offset) * scale;
-        output[i] = clip_to_float16(v);
+        output[i] = float32_to_float16(v);
     }
 }
 
@@ -303,7 +294,8 @@ inline float sum_as_float(const float16 *x, size_t size) {
     return total;
 }
 
-/** Fast path of scale_and_downsample_float16 when factor is 1.0 (no downsampling needed) */
+/** Fast path of scale_and_downsample_float16 when factor is 1.0 (no downsampling
+ * needed) */
 inline void scale_float16(
     const float16 *__restrict__ input,
     size_t size,
@@ -315,15 +307,11 @@ inline void scale_float16(
 #if RIPTIDE_FLOAT16_USE_SIMD
     constexpr size_t kWidth = 8;
     const __m256 vscale = _mm256_set1_ps(scale);
-    const __m256 vmax = _mm256_set1_ps(RIPTIDE_FLOAT16_MAX);
-    const __m256 vmin = _mm256_set1_ps(-RIPTIDE_FLOAT16_MAX);
 
     for (; i + kWidth <= size; i += kWidth) {
         const __m128i xh =
             _mm_loadu_si128(reinterpret_cast<const __m128i *>(input + i));
-        __m256 v = _mm256_mul_ps(_mm256_cvtph_ps(xh), vscale);
-        // Clip. Keeping `v` as the second operand preserves NaN
-        v = _mm256_max_ps(vmin, _mm256_min_ps(vmax, v));
+        const __m256 v = _mm256_mul_ps(_mm256_cvtph_ps(xh), vscale);
         _mm_storeu_si128(
             reinterpret_cast<__m128i *>(output + i),
             _mm256_cvtps_ph(v, RIPTIDE_FLOAT16_ROUNDING)
@@ -332,7 +320,7 @@ inline void scale_float16(
 #endif
 
     for (; i < size; ++i)
-        output[i] = clip_to_float16(static_cast<float>(input[i]) * scale);
+        output[i] = float32_to_float16(static_cast<float>(input[i]) * scale);
 }
 
 #if RIPTIDE_FLOAT16_USE_SIMD
@@ -356,13 +344,11 @@ inline void scale_and_downsample_float16_small(
     double factor,
     float16 *__restrict__ output
 ) {
-    constexpr size_t kWidth = 8;       // floats per __m256
+    constexpr size_t kWidth = 8;        // floats per __m256
     constexpr size_t kBlockSize = 4096; // input samples held in float32
 
     const size_t num_outputs = std::floor(num_samples / factor);
     const __m256 vscale = _mm256_set1_ps(scale);
-    const __m256 vmax = _mm256_set1_ps(RIPTIDE_FLOAT16_MAX);
-    const __m256 vmin = _mm256_set1_ps(-RIPTIDE_FLOAT16_MAX);
 
     // float32 copy of input[block_start, block_end)
     alignas(32) float block[kBlockSize];
@@ -408,8 +394,7 @@ inline void scale_and_downsample_float16_small(
             // (the cast truncates, which equals floor() for values >= 0, and
             // is cheaper here)
             const size_t imin = static_cast<size_t>(start);
-            const size_t imax =
-                std::min(static_cast<size_t>(end), num_samples - 1);
+            const size_t imax = std::min(static_cast<size_t>(end), num_samples - 1);
 
             // The two edge samples only partially count
             const float wmin = (imin + 1) - start;
@@ -421,18 +406,14 @@ inline void scale_and_downsample_float16_small(
             sums[j] = sum + wmax * block[imax - block_start];
         }
 
-        // 3. Scale, clip to the float16 range and convert the whole batch.
-        // Keeping `v` as the second operand of min/max preserves NaN
-        __m256 v = _mm256_mul_ps(_mm256_load_ps(sums), vscale);
-        v = _mm256_max_ps(vmin, _mm256_min_ps(vmax, v));
+        // 3. Scale and convert the whole batch.
+        const __m256 v = _mm256_mul_ps(_mm256_load_ps(sums), vscale);
         const __m128i half = _mm256_cvtps_ph(v, RIPTIDE_FLOAT16_ROUNDING);
 
         // 4. Store. An incomplete final batch goes through a temporary, so
         // that we never write past the end of the output.
         if (batch_size == kWidth) {
-            _mm_storeu_si128(
-                reinterpret_cast<__m128i *>(output + first_k), half
-            );
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(output + first_k), half);
         } else {
             float16 tmp[kWidth];
             _mm_storeu_si128(reinterpret_cast<__m128i *>(tmp), half);
@@ -442,7 +423,6 @@ inline void scale_and_downsample_float16_small(
 }
 
 #endif // RIPTIDE_FLOAT16_USE_SIMD
-
 
 /**
  * Scale then downsample an array of float16 values by a real-valued factor.
@@ -500,7 +480,7 @@ inline void scale_and_downsample_float16(
                           wmax * static_cast<float>(input[imax]);
 
         // Scaling the sum is equivalent to scaling each input, but cheaper
-        output[k] = clip_to_float16(sum * fscale);
+        output[k] = float32_to_float16(sum * fscale);
     }
 }
 

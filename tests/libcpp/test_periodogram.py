@@ -43,10 +43,7 @@ def _run_periodogram(time_series: NDArray, **kwargs):
 
 
 def _assert_output_matches_reference(
-    periods: NDArray,
-    foldbins: NDArray,
-    snrs: NDArray,
-    reference_data: ReferenceData,
+    periods: NDArray, foldbins: NDArray, snrs: NDArray, reference_data: ReferenceData
 ):
     ref_periods, ref_foldbins, ref_snrs = (
         reference_data.periods,
@@ -62,7 +59,7 @@ def _assert_output_matches_reference(
 
     # SNRs are single precision and exact values matter much less
     # Tolerances are adjusted to the fact that downsampling and FFA transforms
-    # are now internally run in float16 precision.
+    # are now internally run in float16 precision with round-toward-zero.
     assert np.allclose(
         snrs, ref_snrs, rtol=1e-3, atol=0.03
     ), "SNRs do not match reference"
