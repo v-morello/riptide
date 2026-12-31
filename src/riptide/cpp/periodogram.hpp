@@ -284,13 +284,21 @@ void process_octave(
     PeriodogramWorkspace &workspace
 ) {
     const size_t num_widths = input.widths().size();
+
+    // Produce downsampled data with the standard target float16 variance,
+    // to avoid float16 saturation as much as possible.
+    const double target_variance = FLOAT16_TARGET_NOISE_STDDEV * FLOAT16_TARGET_NOISE_STDDEV;
+    const double scale = std::sqrt(target_variance / (octave.noisevar * input.noisevar()));
+    const double target_noisecov1 = target_variance * (octave.noisecov1 / octave.noisevar);
+
     scale_and_downsample_float16(
         input.data_float16().data(),
         plan.config().size,
-        1.0,
+        scale,
         octave.factor,
         workspace.downsample.get()
     );
+
     const float16 *downsampled_input = workspace.downsample.get();
 
     for (const auto &tspec : octave.transform_specs) {
@@ -308,8 +316,8 @@ void process_octave(
             tspec.bins,
             input.widths().data(),
             num_widths,
-            tspec.rows * (octave.noisevar * input.noisevar()),
-            tspec.rows * (octave.noisecov1 * input.noisevar()),
+            tspec.rows * target_variance,
+            tspec.rows * target_noisecov1,
             output.snr + tspec.output_offset * num_widths
         );
 
