@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstddef> // size_t
 #include <numeric>
-#include <stdexcept>
 #include <tuple>
 #include <utility>
 

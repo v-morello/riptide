@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef> // size_t
-#include <stdexcept>
 #include <type_traits>
 #include <vector>
 

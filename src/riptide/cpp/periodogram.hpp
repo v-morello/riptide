@@ -6,11 +6,8 @@
 #include <cmath>
 #include <cstddef> // size_t
 #include <cstdint>
-#include <cstring>
 #include <future>
-#include <limits>
 #include <memory>
-#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
