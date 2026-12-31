@@ -34,6 +34,7 @@ def ffa_search(  # noqa: PLR0913, PLR0917
     rmed_minpts=101,
     already_normalised=False,
     num_threads=None,
+    half_precision=True,
 ):
     """
     Run a FFA search of a single TimeSeries object, producing its periodogram.
@@ -79,11 +80,17 @@ def ffa_search(  # noqa: PLR0913, PLR0917
         faster, due to allowing a higher scrunching factor
     already_normalised : bool
         Assume that the data are already normalised to zero mean and unit
-        standard deviation
+        standard deviation. This matters for precision: the C++ code rescales
+        the input to a noise standard deviation of 1/32 for float16 storage,
+        so input far from zero mean and unit variance degrades accuracy.
     num_threads : int or None
         Maximum number of parallel threads used to process periodogram
         downsampling octaves. If None, use the number of threads available to
         the current process.
+    half_precision : bool
+        Use float16 for the downsampling and FFA transform buffers, which
+        reduces memory use and increases speed. S/N values may differ slightly
+        from float32. Set to False to use float32 instead.
 
     Returns
     -------
@@ -111,6 +118,7 @@ def ffa_search(  # noqa: PLR0913, PLR0917
         bins_min,
         bins_max,
         num_threads=num_threads,
+        half_precision=half_precision,
     )
     pgram = Periodogram(widths, periods, foldbins, snrs, metadata=tseries.metadata)
     return tseries, pgram

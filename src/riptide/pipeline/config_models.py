@@ -53,6 +53,7 @@ class FFASearchConfig(ConfigModel):
     bins_max: PositiveInt
     wtsp: float = Field(1.5, gt=1)
     ducy_max: float = Field(0.2, gt=0, lt=1)
+    half_precision: bool = True
 
     @model_validator(mode="after")
     def validate_bounds(self) -> FFASearchConfig:

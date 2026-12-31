@@ -96,6 +96,10 @@ ranges:
       # wtsp = 1.5 means the following pulse width trials in number of bins:
       # 1, 2, 3, 4, 6, 9, 13, 19, ...
       wtsp: 1.5
+
+      # Use float16 for downsampling and FFA transform buffers: lower memory use
+      # and faster, with slightly different S/N values. Set to false to use float32.
+      half_precision: true
     
     # Keyword arguments passed to the find_peaks() function. See that function's
     # docstring for more information. For any keyword that does not appear in this 
