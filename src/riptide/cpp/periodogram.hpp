@@ -27,7 +27,7 @@ namespace riptide {
  * @param condition Condition that must be true.
  * @param errmsg Message included in the exception when `condition` is false.
  */
-void check_arg(bool condition, const char *errmsg) {
+inline void check_arg(bool condition, const char *errmsg) {
     if (!(condition))
         throw std::invalid_argument(errmsg);
 }
@@ -41,7 +41,7 @@ void check_arg(bool condition, const char *errmsg) {
  * @param shift Transform row shift; must be less than `rows`.
  * @return Trial period in sampling intervals.
  */
-double trial_period_samples(size_t rows, size_t cols, size_t shift) {
+inline double trial_period_samples(size_t rows, size_t cols, size_t shift) {
     if ((rows == 0) || (cols == 0))
         throw std::invalid_argument("rows and cols must be > 0");
     if (rows == 1)
@@ -61,7 +61,7 @@ double trial_period_samples(size_t rows, size_t cols, size_t shift) {
  * @param pmax Trial-period limit in sampling intervals.
  * @return Number of leading rows to evaluate.
  */
-size_t usable_ffa_rows(size_t rows, size_t cols, double pmax) {
+inline size_t usable_ffa_rows(size_t rows, size_t cols, double pmax) {
     if (rows == 0)
         return 0;
     if (rows == 1)
@@ -91,7 +91,7 @@ struct PeriodogramConfig {
  * @throws std::invalid_argument If a required configuration constraint is
  *                               violated.
  */
-void validate_periodogram_config(PeriodogramConfig const &config) {
+inline void validate_periodogram_config(PeriodogramConfig const &config) {
     check_arg(config.tsamp > 0, "tsamp must be > 0");
     check_arg(config.period_min > 0, "period_min must be > 0");
     check_arg(config.period_max > config.period_min, "period_max must be > period_min");
@@ -213,8 +213,7 @@ class PeriodogramPlan {
 /**
  * Owned periodogram input data, trial widths, and noise variance.
  */
-template <typename T>
-class PeriodogramInput {
+template <typename T> class PeriodogramInput {
   public:
     static_assert(
         std::is_same_v<T, float> || std::is_same_v<T, float16>,
@@ -236,11 +235,7 @@ class PeriodogramInput {
         check_arg(input_noise_variance > 0.0, "input_noise_variance must be > 0");
         data_.resize(num_samples);
         normalise<T>(
-            data_float32,
-            num_samples,
-            input_offset,
-            input_noise_variance,
-            data_.data()
+            data_float32, num_samples, input_offset, input_noise_variance, data_.data()
         );
     }
 
@@ -264,16 +259,15 @@ class PeriodogramInput {
  * Array sizes are stored in PeriodogramPlan.
  */
 struct PeriodogramOutputView {
-    double *periods;      ///< Output array for trial periods.
-    uint32_t *foldbins;   ///< Output array for fold bins.
-    float *snr;           ///< Output array for signal-to-noise ratios.
+    double *periods;    ///< Output array for trial periods.
+    uint32_t *foldbins; ///< Output array for fold bins.
+    float *snr;         ///< Output array for signal-to-noise ratios.
 };
 
 /**
  * Scratch buffers owned by one periodogram worker.
  */
-template <typename T>
-struct PeriodogramWorkspace {
+template <typename T> struct PeriodogramWorkspace {
     explicit PeriodogramWorkspace(size_t size)
         : downsample(new T[size]), transform_temp(new T[size]),
           transform_output(new T[size]) {}
@@ -298,8 +292,7 @@ void process_octave(
     const double target_variance = input.noisevar();
     const double scale =
         std::sqrt(target_variance / (octave.noisevar * input.noisevar()));
-    const double snr_noisecov1 =
-        target_variance * (octave.noisecov1 / octave.noisevar);
+    const double snr_noisecov1 = target_variance * (octave.noisecov1 / octave.noisevar);
     scale_and_downsample<T>(
         input.data().data(),
         plan.config().size,
@@ -372,7 +365,9 @@ void compute_periodogram(
 
     for (const auto &octave : octaves) {
         for (const auto &tspec : octave.transform_specs) {
-            check_trial_widths(input.widths().data(), input.widths().size(), tspec.bins);
+            check_trial_widths(
+                input.widths().data(), input.widths().size(), tspec.bins
+            );
         }
     }
 
@@ -381,13 +376,7 @@ void compute_periodogram(
         try {
             PeriodogramWorkspace<T> workspace(plan.max_samples());
             for (size_t i; (i = next++) < octaves.size();)
-                process_octave(
-                    plan,
-                    octaves[i],
-                    input,
-                    output,
-                    workspace
-                );
+                process_octave(plan, octaves[i], input, output, workspace);
         } catch (...) {
             next = octaves.size();
             throw;

@@ -23,7 +23,7 @@
 namespace riptide {
 
 /** Validate that `factor` satisfies `1 <= factor <= num_samples`. */
-void check_downsampling_factor(size_t num_samples, double factor) {
+inline void check_downsampling_factor(size_t num_samples, double factor) {
     bool valid = (factor >= 1.0) & (factor <= num_samples);
     if (!valid)
         throw std::invalid_argument(
@@ -32,7 +32,7 @@ void check_downsampling_factor(size_t num_samples, double factor) {
 }
 
 /** Validate inputs for noise-moment calculations; throw if they are invalid. */
-void check_downsampled_noise_moments_inputs(size_t num_samples, double factor) {
+inline void check_downsampled_noise_moments_inputs(size_t num_samples, double factor) {
     if (num_samples == 0)
         throw std::invalid_argument("num_samples must be > 0");
     if (!(factor >= 1.0 && factor <= num_samples))
@@ -40,7 +40,7 @@ void check_downsampled_noise_moments_inputs(size_t num_samples, double factor) {
 }
 
 /** Return the output sample count for a real-valued downsampling factor. */
-size_t downsampled_size(size_t num_samples, double f) {
+inline size_t downsampled_size(size_t num_samples, double f) {
     return std::floor(num_samples / f);
 }
 
@@ -50,7 +50,7 @@ size_t downsampled_size(size_t num_samples, double f) {
  * For each possible denominator, the closest numerator is round(f * q). The
  * fraction with the smallest absolute error is returned as (p, q).
  */
-std::pair<size_t, size_t> closest_rational_fraction(double f) {
+inline std::pair<size_t, size_t> closest_rational_fraction(double f) {
     constexpr size_t max_denominator = 1000;
     size_t best_p = static_cast<size_t>(std::round(f));
     size_t best_q = 1;
@@ -79,7 +79,8 @@ std::pair<size_t, size_t> closest_rational_fraction(double f) {
  * @return A tuple of per-output-sample variance and circular lag-1 covariance,
  *         in units of input variance.
  */
-std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double f) {
+inline std::tuple<double, double>
+downsampled_noise_moments(size_t num_samples, double f) {
     check_downsampled_noise_moments_inputs(num_samples, f);
     const size_t num_outputs = downsampled_size(num_samples, f);
     const auto [p, q] = closest_rational_fraction(f);
@@ -120,7 +121,7 @@ std::tuple<double, double> downsampled_noise_moments(size_t num_samples, double 
  * @return A tuple of per-output-sample variance and circular lag-1 covariance,
  *         in units of input variance.
  */
-std::tuple<double, double>
+inline std::tuple<double, double>
 downsampled_noise_moments_exact(size_t num_samples, double f) {
     check_downsampled_noise_moments_inputs(num_samples, f);
     const size_t num_outputs = downsampled_size(num_samples, f);

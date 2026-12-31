@@ -10,7 +10,8 @@
 namespace riptide {
 
 /** Partition the inclusive range around the selected pivot. */
-size_t partition(float *__restrict__ data, size_t start, size_t end, size_t ipiv) {
+inline size_t
+partition(float *__restrict__ data, size_t start, size_t end, size_t ipiv) {
     const float pivot = data[ipiv];
 
     // Temporarily place pivot at the end
@@ -31,7 +32,7 @@ size_t partition(float *__restrict__ data, size_t start, size_t end, size_t ipiv
 }
 
 /** Return the n-th element in `data` within the inclusive range `[start, end]`. */
-float nth_element(float *__restrict__ data, size_t start, size_t end, size_t n) {
+inline float nth_element(float *__restrict__ data, size_t start, size_t end, size_t n) {
     if (start == end)
         return data[start];
 
@@ -94,7 +95,7 @@ class RunningMedian {
  * @param out Output buffer with capacity for `size` elements.
  * @throws std::invalid_argument If `width` is even or is not less than `size`.
  */
-void running_median(
+inline void running_median(
     const float *__restrict__ data, size_t size, size_t width, float *__restrict__ out
 ) {
     if (!(width % 2))
