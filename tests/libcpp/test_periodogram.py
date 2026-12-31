@@ -56,20 +56,20 @@ def _assert_output_matches_reference(
     assert np.array_equal(foldbins, ref_foldbins), "Foldbins do not match reference"
 
     # Periods are double precision and the tolerance should be very tight
-    assert np.allclose(
-        periods, ref_periods, rtol=1e-9, atol=1e-9
-    ), "Periods do not match reference"
+    assert np.allclose(periods, ref_periods, rtol=1e-9, atol=1e-9), (
+        "Periods do not match reference"
+    )
 
     # SNRs are single precision and exact values matter much less
-    assert np.allclose(
-        snrs, ref_snrs, rtol=1e-3, atol=1e-3
-    ), "SNRs do not match reference"
+    assert np.allclose(snrs, ref_snrs, rtol=1e-3, atol=1e-3), (
+        "SNRs do not match reference"
+    )
 
 
 @pytest.fixture
 def reference_data() -> ReferenceData:
     """Return the reference data for the periodogram test."""
-    path = Path(__file__).parent / "data" / "periodogram_reference.npz"
+    path = Path(__file__).parents[1] / "data" / "periodogram_reference.npz"
     with np.load(path, allow_pickle=False) as data:
         return ReferenceData(
             time_series=data["time_series"],
