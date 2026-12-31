@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "checks.hpp"
+
 namespace riptide {
 namespace detail {
 
@@ -101,11 +103,8 @@ class RunningMedian {
 inline void running_median(
     const float *__restrict__ data, size_t size, size_t width, float *__restrict__ out
 ) {
-    if (!(width % 2))
-        throw std::invalid_argument("width must be an odd number");
-
-    if (!(width < size))
-        throw std::invalid_argument("width must be < size");
+    detail::require(width % 2 == 1, "width must be an odd number");
+    detail::require(width < size, "width must be < size");
 
     const size_t half = width / 2;
     auto rmed = detail::RunningMedian(width);

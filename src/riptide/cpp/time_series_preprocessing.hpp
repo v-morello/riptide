@@ -9,6 +9,7 @@
 #include <tuple>
 #include <utility>
 
+#include "checks.hpp"
 #include "float16.hpp"
 
 // Normalize input time series to zero mean and a noise standard deviation of 1/32.
@@ -24,19 +25,17 @@ namespace riptide {
 
 /** Validate that `factor` satisfies `1 <= factor <= num_samples`. */
 inline void check_downsampling_factor(size_t num_samples, double factor) {
-    bool valid = (factor >= 1.0) & (factor <= num_samples);
-    if (!valid)
-        throw std::invalid_argument(
-            "Downsampling factor must verify: 1 <= factor <= num_samples"
-        );
+    // Written so that NaN is rejected too.
+    detail::require(
+        factor >= 1.0 && factor <= num_samples,
+        "Downsampling factor must verify: 1 <= factor <= num_samples"
+    );
 }
 
 /** Validate inputs for noise-moment calculations; throw if they are invalid. */
 inline void check_downsampled_noise_moments_inputs(size_t num_samples, double factor) {
-    if (num_samples == 0)
-        throw std::invalid_argument("num_samples must be > 0");
-    if (!(factor >= 1.0 && factor <= num_samples))
-        throw std::invalid_argument("factor must satisfy 1 <= factor <= num_samples");
+    detail::require(num_samples > 0, "num_samples must be > 0");
+    check_downsampling_factor(num_samples, factor);
 }
 
 /** Return the output sample count for a real-valued downsampling factor. */
@@ -160,9 +159,9 @@ inline void normalise_impl(
     double input_noise_variance,
     float *__restrict__ output
 ) {
-    if (input_noise_variance <= 0.0) {
-        throw std::invalid_argument("Input noise variance must be positive");
-    }
+    detail::require(
+        input_noise_variance > 0.0, "Input noise variance must be positive"
+    );
 
     const float offset = static_cast<float>(input_offset);
     const float scale = static_cast<float>(
@@ -194,9 +193,9 @@ inline void normalise_impl(
     double input_noise_variance,
     float16 *__restrict__ output
 ) {
-    if (input_noise_variance <= 0.0) {
-        throw std::invalid_argument("Input noise variance must be positive");
-    }
+    detail::require(
+        input_noise_variance > 0.0, "Input noise variance must be positive"
+    );
 
     const float offset = static_cast<float>(input_offset);
     const float scale = static_cast<float>(

@@ -8,6 +8,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "checks.hpp"
 #include "float16.hpp"
 
 namespace riptide {
@@ -55,11 +56,8 @@ inline float circular_prefix_sum(
 /** Validate the noise variance and lag-1 covariance. */
 inline void check_noise_moments(double noisevar, double noisecov1) {
     // Written as !(a > b) so that NaN is rejected too.
-    if (!(noisevar > 0.0))
-        throw std::invalid_argument("noisevar must be > 0");
-
-    if (!(noisecov1 >= 0.0))
-        throw std::invalid_argument("noisecov1 must be >= 0");
+    detail::require(noisevar > 0.0, "noisevar must be > 0");
+    detail::require(noisecov1 >= 0.0, "noisecov1 must be >= 0");
 }
 
 /** Validate that every trial width is in `(0, bins)`; throw if not. */
@@ -68,8 +66,7 @@ inline void check_trial_widths(const size_t *widths, size_t num_widths, size_t b
         return w > 0 && w < bins;
     });
 
-    if (!all_valid)
-        throw std::invalid_argument("trial widths must be all > 0 and < columns");
+    detail::require(all_valid, "trial widths must be all > 0 and < columns");
 }
 
 /**

@@ -15,22 +15,12 @@
 #include <utility>
 #include <vector>
 
+#include "checks.hpp"
 #include "snr.hpp"
 #include "time_series_preprocessing.hpp"
 #include "transforms.hpp"
 
 namespace riptide {
-
-/**
- * Throw `std::invalid_argument` when a periodogram argument check fails.
- *
- * @param condition Condition that must be true.
- * @param errmsg Message included in the exception when `condition` is false.
- */
-inline void check_arg(bool condition, const char *errmsg) {
-    if (!(condition))
-        throw std::invalid_argument(errmsg);
-}
 
 /**
  * Return the trial period for a transform shift / FFA row index,
@@ -42,8 +32,7 @@ inline void check_arg(bool condition, const char *errmsg) {
  * @return Trial period in sampling intervals.
  */
 inline double trial_period_samples(size_t rows, size_t cols, size_t shift) {
-    if ((rows == 0) || (cols == 0))
-        throw std::invalid_argument("rows and cols must be > 0");
+    detail::require(rows > 0 && cols > 0, "rows and cols must be > 0");
     if (rows == 1)
         return static_cast<double>(cols);
 
@@ -92,12 +81,14 @@ struct PeriodogramConfig {
  *                               violated.
  */
 inline void validate_periodogram_config(PeriodogramConfig const &config) {
-    check_arg(config.tsamp > 0, "tsamp must be > 0");
-    check_arg(config.period_min > 0, "period_min must be > 0");
-    check_arg(config.period_max > config.period_min, "period_max must be > period_min");
-    check_arg(config.bins_min > 1, "bins_min must be > 1");
-    check_arg(config.bins_max >= config.bins_min, "bins_max must be >= bins_min");
-    check_arg(
+    detail::require(config.tsamp > 0, "tsamp must be > 0");
+    detail::require(config.period_min > 0, "period_min must be > 0");
+    detail::require(
+        config.period_max > config.period_min, "period_max must be > period_min"
+    );
+    detail::require(config.bins_min > 1, "bins_min must be > 1");
+    detail::require(config.bins_max >= config.bins_min, "bins_max must be >= bins_min");
+    detail::require(
         config.period_min >= config.tsamp * config.bins_min,
         "Must have: period_min >= tsamp * bins_min "
     );
@@ -232,7 +223,7 @@ template <typename T> class PeriodogramInput {
               static_cast<double>(FLOAT16_TARGET_NOISE_STDDEV) *
               FLOAT16_TARGET_NOISE_STDDEV
           ) {
-        check_arg(input_noise_variance > 0.0, "input_noise_variance must be > 0");
+        detail::require(input_noise_variance > 0.0, "input_noise_variance must be > 0");
         data_.resize(num_samples);
         normalise<T>(
             data_float32, num_samples, input_offset, input_noise_variance, data_.data()
@@ -349,12 +340,12 @@ void compute_periodogram(
     PeriodogramOutputView output,
     size_t max_threads
 ) {
-    check_arg(max_threads > 0, "num_threads must be > 0");
-    check_arg(
+    detail::require(max_threads > 0, "num_threads must be > 0");
+    detail::require(
         input.data().size() == plan.config().size,
         "input data length must match PeriodogramConfig.size"
     );
-    check_arg(
+    detail::require(
         input.widths().size() == plan.config().num_widths,
         "input widths count must match PeriodogramConfig.num_widths"
     );
