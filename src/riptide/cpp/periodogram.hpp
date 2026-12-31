@@ -228,25 +228,20 @@ class PeriodogramInput {
         double input_noise_variance,
         std::vector<size_t> widths
     )
-        : widths_(std::move(widths)), input_offset_(input_offset),
-          noisevar_(input_noise_variance) {
+        : widths_(std::move(widths)),
+          noisevar_(
+              static_cast<double>(FLOAT16_TARGET_NOISE_STDDEV) *
+              FLOAT16_TARGET_NOISE_STDDEV
+          ) {
         check_arg(input_noise_variance > 0.0, "input_noise_variance must be > 0");
         data_.resize(num_samples);
-
-        if constexpr (std::is_same_v<T, float>) {
-            std::copy_n(data_float32, num_samples, data_.data());
-        } else {
-            noisevar_ =
-                static_cast<double>(FLOAT16_TARGET_NOISE_STDDEV) *
-                FLOAT16_TARGET_NOISE_STDDEV;
-            normalise_and_float16_convert(
-                data_float32,
-                num_samples,
-                input_offset,
-                input_noise_variance,
-                data_.data()
-            );
-        }
+        normalise<T>(
+            data_float32,
+            num_samples,
+            input_offset,
+            input_noise_variance,
+            data_.data()
+        );
     }
 
     /** Return the owned input samples in the selected computation type. */
@@ -258,13 +253,9 @@ class PeriodogramInput {
     /** Return the input noise variance in the selected data scale. */
     double noisevar() const noexcept { return noisevar_; }
 
-    /** Return the constant input offset to subtract during downsampling. */
-    double input_offset() const noexcept { return input_offset_; }
-
   private:
     std::vector<T> data_;
     std::vector<size_t> widths_;
-    double input_offset_;
     double noisevar_;
 };
 
@@ -303,36 +294,19 @@ void process_octave(
 ) {
     const size_t num_widths = input.widths().size();
 
-    double snr_noisevar;
-    double snr_noisecov1;
-    if constexpr (std::is_same_v<T, float>) {
-        center_and_downsample(
-            input.data().data(),
-            plan.config().size,
-            octave.factor,
-            input.input_offset(),
-            workspace.downsample.get()
-        );
-        snr_noisevar = octave.noisevar * input.noisevar();
-        snr_noisecov1 = octave.noisecov1 * input.noisevar();
-    } else {
-        // Normalize downsampled data to the target float16 variance to avoid
-        // saturation while preserving the original S/N noise model.
-        const double target_variance =
-            FLOAT16_TARGET_NOISE_STDDEV * FLOAT16_TARGET_NOISE_STDDEV;
-        const double scale =
-            std::sqrt(target_variance / (octave.noisevar * input.noisevar()));
-        snr_noisevar = target_variance;
-        snr_noisecov1 = target_variance * (octave.noisecov1 / octave.noisevar);
-
-        scale_and_downsample_float16(
-            input.data().data(),
-            plan.config().size,
-            scale,
-            octave.factor,
-            workspace.downsample.get()
-        );
-    }
+    // Keep each octave at the same target noise variance for either storage type.
+    const double target_variance = input.noisevar();
+    const double scale =
+        std::sqrt(target_variance / (octave.noisevar * input.noisevar()));
+    const double snr_noisecov1 =
+        target_variance * (octave.noisecov1 / octave.noisevar);
+    scale_and_downsample<T>(
+        input.data().data(),
+        plan.config().size,
+        scale,
+        octave.factor,
+        workspace.downsample.get()
+    );
 
     const T *downsampled_input = workspace.downsample.get();
 
@@ -351,7 +325,7 @@ void process_octave(
             tspec.bins,
             input.widths().data(),
             num_widths,
-            tspec.rows * snr_noisevar,
+            tspec.rows * target_variance,
             tspec.rows * snr_noisecov1,
             output.snr + tspec.output_offset * num_widths
         );

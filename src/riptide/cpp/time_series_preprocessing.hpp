@@ -150,84 +150,43 @@ downsampled_noise_moments_exact(size_t num_samples, double f) {
     return std::make_tuple(noisevar_sum / num_outputs, noisecov1_sum / num_outputs);
 }
 
-/**
- * Center and downsample an input array by a real-valued factor.
- *
- * @param input Input array with `num_samples` samples.
- * @param num_samples Number of input samples.
- * @param factor Downsampling factor; must satisfy `1 <= factor <= num_samples`.
- * @param input_offset Constant input value to subtract from each sample.
- * @param output Output buffer with capacity for
- *               `floor(num_samples / factor)` samples.
- */
-void center_and_downsample(
+namespace detail {
+
+inline void normalise_impl(
     const float *__restrict__ input,
-    size_t num_samples,
-    double factor,
+    size_t size,
     double input_offset,
+    double input_noise_variance,
     float *__restrict__ output
 ) {
-    check_downsampling_factor(num_samples, factor);
+    if (input_noise_variance <= 0.0) {
+        throw std::invalid_argument("Input noise variance must be positive");
+    }
 
-    // n = number of valid output samples
-    const size_t n = downsampled_size(num_samples, factor);
     const float offset = static_cast<float>(input_offset);
-    const auto centered_sample = [input, offset](size_t i) {
-        return input[i] - offset;
-    };
+    const float scale = static_cast<float>(
+        FLOAT16_TARGET_NOISE_STDDEV / std::sqrt(input_noise_variance)
+    );
+    size_t i = 0;
 
-    // Just center if no downsampling is needed
-    if (factor == 1.0) {
-        for (size_t i = 0; i < n; ++i)
-            output[i] = centered_sample(i);
-        return;
+#if RIPTIDE_FLOAT16_USE_SIMD
+    constexpr size_t kWidth = 8;
+    const size_t simd_end = size - (size % kWidth);
+    const __m256 voffset = _mm256_set1_ps(offset);
+    const __m256 vscale = _mm256_set1_ps(scale);
+
+    for (; i < simd_end; i += kWidth) {
+        __m256 v = _mm256_loadu_ps(input + i);
+        v = _mm256_mul_ps(_mm256_sub_ps(v, voffset), vscale);
+        _mm256_storeu_ps(output + i, v);
     }
+#endif
 
-    // Input weights for a sample sum to 'factor'
-    const float output_offset = offset * factor;
-
-    // k = output sample index
-    for (size_t k = 0; k < n; ++k) {
-        // minimum and maximum x-coordinate (real-valued)
-        // of the input data range required to compute output sample k
-        const double start = k * factor;
-        const double end = start + factor;
-
-        // minimum (inclusive) and maximum (inclusive)
-        // input sample indices that must be read to compute output sample k
-        const size_t imin = std::floor(start);
-        // NOTE: floor() is OK in imax calculation because an integral right edge
-        // can contribute a final sample with zero weight. When factor divides
-        // num_samples, the last output has end = num_samples, so imax must be
-        // clipped to num_samples - 1.
-        const size_t imax = std::min(std::floor(end), num_samples - 1.0);
-
-        // Weights to be applied to samples imin and imax
-        // Other input samples are weighted by 1
-        const float wmin = (imin + 1) - start; // ceil(k*factor) - k*factor
-        const float wmax = end - imax;         // (k+1)*factor - floor((k+1)*factor)
-
-        output[k] =
-            std::accumulate(&input[imin + 1], &input[imax], wmin * input[imin]) +
-            wmax * input[imax] - output_offset;
-    }
+    for (; i < size; ++i)
+        output[i] = (input[i] - offset) * scale;
 }
 
-/**
- * Normalises the input array by subtracting the input offset and then scaling
- * it by a factor such that the resulting noise has the target standard deviation
- * defined by FLOAT16_TARGET_NOISE_STDDEV.
- *
- * @param input The input array of floats.
- * @param size The number of elements in the input array.
- * @param input_offset The offset to subtract from each input element, in practice
- * it is the global mean of the data.
- * @param input_noise_variance The variance of the input noise.
- * @param output The output array of float16 values.
- * @note The output array must have at least 'size' elements.
- * @throws std::invalid_argument if the variance is not strictly positive.
- */
-inline void normalise_and_float16_convert(
+inline void normalise_impl(
     const float *__restrict__ input,
     size_t size,
     double input_offset,
@@ -264,6 +223,40 @@ inline void normalise_and_float16_convert(
         const float v = (input[i] - offset) * scale;
         output[i] = float32_to_float16(v);
     }
+}
+
+} // namespace detail
+
+/**
+ * Normalise and center input data to the target noise standard deviation.
+ *
+ * @tparam T Output storage type (`float` or `float16`).
+ * @param input Input array of float values.
+ * @param size Number of input elements.
+ * @param input_offset Constant offset to subtract, typically the global mean.
+ * @param input_noise_variance Variance of the input noise.
+ * @param output Output array with capacity for `size` elements.
+ * @throws std::invalid_argument If the variance is not strictly positive.
+ */
+template <typename T>
+inline void normalise(
+    const float *__restrict__ input,
+    size_t size,
+    double input_offset,
+    double input_noise_variance,
+    T *__restrict__ output
+) {
+    detail::normalise_impl(input, size, input_offset, input_noise_variance, output);
+}
+
+inline void normalise_and_float16_convert(
+    const float *__restrict__ input,
+    size_t size,
+    double input_offset,
+    double input_noise_variance,
+    float16 *__restrict__ output
+) {
+    normalise<float16>(input, size, input_offset, input_noise_variance, output);
 }
 
 /** Sum `size` float16 values, accumulating in float32. */
@@ -424,18 +417,61 @@ inline void scale_and_downsample_float16_small(
 
 #endif // RIPTIDE_FLOAT16_USE_SIMD
 
+namespace detail {
+
+/**
+ * Scale then downsample an array of float values by a real-valued factor.
+ *
+ * @param input The input array of float values.
+ * @param num_samples The number of elements in the input array.
+ * @param scale The scaling factor to apply to the output.
+ * @param factor The downsampling factor.
+ * @param output The output array of float values.
+ * @note The output array must have at least 'num_samples / factor' elements.
+ */
+inline void scale_and_downsample_impl(
+    const float *__restrict__ input,
+    size_t num_samples,
+    double scale,
+    double factor,
+    float *__restrict__ output
+) {
+    check_downsampling_factor(num_samples, factor);
+
+    const size_t n = downsampled_size(num_samples, factor);
+    const float fscale = static_cast<float>(scale);
+
+    if (factor == 1.0) {
+        for (size_t i = 0; i < n; ++i)
+            output[i] = input[i] * fscale;
+        return;
+    }
+
+    for (size_t k = 0; k < n; ++k) {
+        const double start = k * factor;
+        const double end = start + factor;
+        const size_t imin = std::floor(start);
+        const size_t imax = std::min(std::floor(end), num_samples - 1.0);
+        const float wmin = (imin + 1) - start;
+        const float wmax = end - imax;
+        const float sum =
+            std::accumulate(&input[imin + 1], &input[imax], wmin * input[imin]) +
+            wmax * input[imax];
+        output[k] = sum * fscale;
+    }
+}
+
 /**
  * Scale then downsample an array of float16 values by a real-valued factor.
  *
  * @param input The input array of float16 values.
  * @param num_samples The number of elements in the input array.
- * @param scale The scaling factor to apply to each input element. Used in practice
- * to obtain an output noise variance of 1.
+ * @param scale The scaling factor to apply to the output.
  * @param factor The downsampling factor.
  * @param output The output array of float16 values.
  * @note The output array must have at least 'num_samples / factor' elements.
  */
-inline void scale_and_downsample_float16(
+inline void scale_and_downsample_impl(
     const float16 *__restrict__ input,
     size_t num_samples,
     double scale,
@@ -482,6 +518,29 @@ inline void scale_and_downsample_float16(
         // Scaling the sum is equivalent to scaling each input, but cheaper
         output[k] = float32_to_float16(sum * fscale);
     }
+}
+
+} // namespace detail
+
+template <typename T>
+inline void scale_and_downsample(
+    const T *__restrict__ input,
+    size_t num_samples,
+    double scale,
+    double factor,
+    T *__restrict__ output
+) {
+    detail::scale_and_downsample_impl(input, num_samples, scale, factor, output);
+}
+
+inline void scale_and_downsample_float16(
+    const float16 *__restrict__ input,
+    size_t num_samples,
+    double scale,
+    double factor,
+    float16 *__restrict__ output
+) {
+    scale_and_downsample<float16>(input, num_samples, scale, factor, output);
 }
 
 } // namespace riptide

@@ -148,7 +148,9 @@ py::array_t<float> downsample(py::array_t<float> arr_x, double f) {
     const size_t outsize = riptide::downsampled_size(size, f);
     auto output = new_cstyle_array<float>({outsize});
 
-    riptide::center_and_downsample(x.data(0), size, f, 0.0, output.mutable_data(0));
+    riptide::scale_and_downsample<float>(
+        x.data(0), size, 1.0, f, output.mutable_data(0)
+    );
     return output;
 }
 
