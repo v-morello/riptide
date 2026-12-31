@@ -56,14 +56,16 @@ def _assert_output_matches_reference(
     assert np.array_equal(foldbins, ref_foldbins), "Foldbins do not match reference"
 
     # Periods are double precision and the tolerance should be very tight
-    assert np.allclose(periods, ref_periods, rtol=1e-9, atol=1e-9), (
-        "Periods do not match reference"
-    )
+    assert np.allclose(
+        periods, ref_periods, rtol=1e-9, atol=1e-9
+    ), "Periods do not match reference"
 
     # SNRs are single precision and exact values matter much less
-    assert np.allclose(snrs, ref_snrs, rtol=1e-3, atol=1e-3), (
-        "SNRs do not match reference"
-    )
+    # Tolerances are adjusted to the fact that downsampling and FFA transforms
+    # are now internally run in float16 precision.
+    assert np.allclose(
+        snrs, ref_snrs, rtol=1e-3, atol=0.03
+    ), "SNRs do not match reference"
 
 
 @pytest.fixture
