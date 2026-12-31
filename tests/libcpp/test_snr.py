@@ -66,6 +66,16 @@ def test_snr_bindings_raise_value_error_for_zero_width(snr_function, dtype):
 
 
 @pytest.mark.parametrize(("snr_function", "dtype"), SNR_BINDINGS)
+def test_snr_bindings_raise_value_error_for_empty_widths(snr_function, dtype):
+    """Reject an empty array of trial widths."""
+    data = np.zeros((2, 8), dtype=dtype)
+    widths = np.asarray([], dtype=np.uintp)
+
+    with pytest.raises(ValueError, match="at least one trial width"):
+        snr_function(data, widths)
+
+
+@pytest.mark.parametrize(("snr_function", "dtype"), SNR_BINDINGS)
 def test_snr_bindings_raise_value_error_for_nonpositive_noisevar(snr_function, dtype):
     """Reject nonpositive noise variance."""
     data = np.zeros((2, 8), dtype=dtype)

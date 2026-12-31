@@ -325,8 +325,10 @@ void process_octave(
  * @param input Owned input data and associated search values.
  * @param output Views of the output arrays.
  * @param max_threads Maximum worker count; must be positive.
- * @throws std::invalid_argument If the input does not match the plan or
- *                               `max_threads` is zero.
+ * @throws std::invalid_argument If the input does not match the plan,
+ *                               `max_threads` is zero, or a trial width is
+ *                               not valid for a transform's fold bins. In the
+ *                               last case, output may be partially written.
  */
 template <typename T>
 void compute_periodogram(
@@ -348,12 +350,6 @@ void compute_periodogram(
     const auto &octaves = plan.octaves();
     if (octaves.empty())
         return;
-
-    for (const auto &octave : octaves) {
-        for (const auto &tspec : octave.transform_specs) {
-            check_trial_widths(input.widths(), tspec.bins);
-        }
-    }
 
     std::atomic<size_t> next{0};
     auto worker = [&] {

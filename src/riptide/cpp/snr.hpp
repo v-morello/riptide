@@ -60,8 +60,9 @@ inline void check_noise_moments(double noisevar, double noisecov1) {
     detail::require(noisecov1 >= 0.0, "noisecov1 must be >= 0");
 }
 
-/** Validate that every trial width is in `(0, bins)`; throw if not. */
+/** Validate that there is at least one trial width and each is in `(0, bins)`. */
 inline void check_trial_widths(Span<const size_t> widths, size_t bins) {
+    detail::require(!widths.empty(), "at least one trial width is required");
     const bool all_valid = std::all_of(widths.begin(), widths.end(), [bins](size_t w) {
         return w > 0 && w < bins;
     });
@@ -437,8 +438,8 @@ inline void snr2_avx_batch8(
 /**
  * Compute S/N values for multiple pulse profiles and trial widths.
  *
- * Arguments are not validated here: see check_noise_moments() and
- * check_trial_widths().
+ * Validates `noisevar`, `noisecov1` and `widths` using check_noise_moments()
+ * and check_trial_widths().
  *
  * @param input Input profiles, with one profile per row.
  * @param rows Number of profiles.
@@ -463,6 +464,9 @@ inline void snr2(
         std::is_same_v<T, float> || std::is_same_v<T, float16>,
         "S/N input type must be float or float16"
     );
+
+    check_noise_moments(noisevar, noisecov1);
+    check_trial_widths(widths, cols);
 
 #if RIPTIDE_FLOAT16_USE_SIMD
     snr2_avx_batch8(input, rows, cols, widths, noisevar, noisecov1, out);
