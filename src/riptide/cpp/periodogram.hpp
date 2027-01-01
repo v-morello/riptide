@@ -234,6 +234,68 @@ class PeriodogramPlan {
     size_t max_precomputed_level_ = 0; ///< Highest power-of-two input level needed.
 };
 
+namespace detail {
+
+template <typename T>
+void precompute_input_levels(
+    const float *data_float32,
+    size_t num_samples,
+    double input_offset,
+    double input_noise_variance,
+    std::vector<std::vector<T>> &levels
+) {
+    levels[0].resize(num_samples);
+    size_t level_size = num_samples;
+    for (size_t level = 1; level < levels.size(); ++level) {
+        level_size /= 2;
+        levels[level].reserve(level_size);
+    }
+
+    if constexpr (std::is_same_v<T, float>) {
+        normalise<T>(
+            data_float32, num_samples, input_offset, input_noise_variance, levels[0].data()
+        );
+        for (size_t level = 1; level < levels.size(); ++level) {
+            const auto &input = levels[level - 1];
+            auto &output = levels[level];
+            for (size_t i = 0; i < input.size() / 2; ++i)
+                output.push_back(input[2 * i] + input[2 * i + 1]);
+        }
+    } else {
+        // Higher levels use unrounded sums even though each stored level is rounded.
+        const size_t max_level = levels.size() - 1;
+        std::vector<float> partial_sums(max_level);
+        constexpr size_t kChunkSize = 4096;
+        for (size_t offset = 0; offset < num_samples;) {
+            const size_t chunk_size = std::min(kChunkSize, num_samples - offset);
+            normalise<T>(
+                data_float32 + offset,
+                chunk_size,
+                input_offset,
+                input_noise_variance,
+                levels[0].data() + offset
+            );
+
+            for (size_t i = 0; i < chunk_size; ++i) {
+                size_t sample_index = offset + i;
+                float carry = static_cast<float>(levels[0][sample_index]);
+                size_t completed_levels = 0;
+                while (completed_levels < max_level && (sample_index & 1) != 0) {
+                    carry += partial_sums[completed_levels];
+                    levels[completed_levels + 1].push_back(float32_to_float16(carry));
+                    ++completed_levels;
+                    sample_index >>= 1;
+                }
+                if (completed_levels < max_level)
+                    partial_sums[completed_levels] = carry;
+            }
+            offset += chunk_size;
+        }
+    }
+}
+
+} // namespace detail
+
 /**
  * Owned periodogram input data and trial widths.
  */
@@ -254,52 +316,13 @@ template <typename T> class PeriodogramInput {
     )
         : widths_(std::move(widths)), levels_(max_precomputed_level + 1) {
         detail::require(input_noise_variance > 0.0, "input_noise_variance must be > 0");
-        size_t factor = 1;
-        for (size_t level = 0; level < levels_.size(); ++level) {
-            levels_[level].reserve(num_samples / factor);
-            if (level + 1 < levels_.size())
-                factor *= 2;
-        }
-
-        levels_[0].resize(num_samples);
-        constexpr size_t kChunkSize = 4096;
-        std::vector<T> normalized_chunk(kChunkSize);
-        std::vector<float> partial_sums(max_precomputed_level);
-        std::vector<uint8_t> has_partial_sum(max_precomputed_level, false);
-
-        for (size_t offset = 0; offset < num_samples;) {
-            const size_t chunk_size = std::min(kChunkSize, num_samples - offset);
-            normalise<T>(
-                data_float32 + offset,
-                chunk_size,
-                input_offset,
-                input_noise_variance,
-                normalized_chunk.data()
-            );
-
-            for (size_t i = 0; i < chunk_size; ++i) {
-                const T sample = normalized_chunk[i];
-                levels_[0][offset + i] = sample;
-
-                float carry = static_cast<float>(sample);
-                for (size_t level = 1; level < levels_.size(); ++level) {
-                    const size_t partial_index = level - 1;
-                    if (!has_partial_sum[partial_index]) {
-                        partial_sums[partial_index] = carry;
-                        has_partial_sum[partial_index] = true;
-                        break;
-                    }
-
-                    carry += partial_sums[partial_index];
-                    has_partial_sum[partial_index] = false;
-                    if constexpr (std::is_same_v<T, float16>)
-                        levels_[level].push_back(float32_to_float16(carry));
-                    else
-                        levels_[level].push_back(carry);
-                }
-            }
-            offset += chunk_size;
-        }
+        detail::precompute_input_levels<T>(
+            data_float32,
+            num_samples,
+            input_offset,
+            input_noise_variance,
+            levels_
+        );
     }
 
     /** Return the owned input samples in the selected computation type. */
