@@ -21,6 +21,8 @@ namespace riptide {
 // one-sample pulse, the integrated noise standard deviation is 31; under the
 // clipping policy, this caps one-bin S/N at about 2100 (2.1 sigma in one row).
 inline constexpr float kFloat16TargetNoiseStddev = 0.03125f;
+inline constexpr float kFloat16TargetNoiseVariance =
+    kFloat16TargetNoiseStddev * kFloat16TargetNoiseStddev;
 
 /** Validate that `factor` satisfies `1 <= factor <= num_samples`. */
 inline void check_downsampling_factor(size_t num_samples, double factor) {

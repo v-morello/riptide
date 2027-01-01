@@ -199,7 +199,7 @@ class PeriodogramPlan {
 };
 
 /**
- * Owned periodogram input data, trial widths, and noise variance.
+ * Owned periodogram input data and trial widths.
  */
 template <typename T> class PeriodogramInput {
   public:
@@ -215,12 +215,10 @@ template <typename T> class PeriodogramInput {
         double input_noise_variance,
         std::vector<size_t> widths
     )
-        : widths_(std::move(widths)),
-          noisevar_(
-              static_cast<double>(kFloat16TargetNoiseStddev) * kFloat16TargetNoiseStddev
-          ) {
+        : widths_(widths) {
         detail::require(input_noise_variance > 0.0, "input_noise_variance must be > 0");
         data_.resize(num_samples);
+        // Normalise to target noise variance, the same for all input types.
         normalise<T>(
             data_float32, num_samples, input_offset, input_noise_variance, data_.data()
         );
@@ -232,13 +230,9 @@ template <typename T> class PeriodogramInput {
     /** Return the owned trial pulse widths. */
     const std::vector<size_t> &widths() const noexcept { return widths_; }
 
-    /** Return the input noise variance in the selected data scale. */
-    double noisevar() const noexcept { return noisevar_; }
-
   private:
     std::vector<T> data_;
     std::vector<size_t> widths_;
-    double noisevar_;
 };
 
 /**
@@ -276,10 +270,9 @@ void process_octave(
     const size_t num_widths = input.widths().size();
 
     // Keep each octave at the same target noise variance for either storage type.
-    const double target_variance = input.noisevar();
-    const double scale =
-        std::sqrt(target_variance / (octave.noisevar * input.noisevar()));
-    const double snr_noisecov1 = target_variance * (octave.noisecov1 / octave.noisevar);
+    const double scale = std::sqrt(1 / octave.noisevar);
+    const double snr_noisecov1 =
+        kFloat16TargetNoiseVariance * (octave.noisecov1 / octave.noisevar);
     scale_and_downsample<T>(
         input.data().data(),
         plan.config().size,
@@ -304,7 +297,7 @@ void process_octave(
             tspec.rows_eval,
             tspec.bins,
             input.widths(),
-            tspec.rows * target_variance,
+            tspec.rows * kFloat16TargetNoiseVariance,
             tspec.rows * snr_noisecov1,
             output.snr + tspec.output_offset * num_widths
         );
