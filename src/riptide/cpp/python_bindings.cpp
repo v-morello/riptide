@@ -176,8 +176,7 @@ PeriodogramResult periodogram_typed(
         config.size,
         input_offset,
         input_noise_variance,
-        std::move(trial_widths),
-        plan.max_precomputed_level()
+        std::move(trial_widths)
     );
 
     const size_t length = plan.total_periods();

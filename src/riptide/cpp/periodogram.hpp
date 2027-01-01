@@ -19,6 +19,10 @@
 
 namespace riptide {
 
+namespace detail {
+inline constexpr size_t kMaxPrecomputedLevel = 3;
+} // namespace detail
+
 /**
  * Return the trial period for a transform shift / FFA row index,
  * in sampling intervals.
@@ -163,26 +167,24 @@ class PeriodogramPlan {
                 downsampled_noise_moments(config_.size, factor);
 
             size_t precomputed_level = 0;
-            double precomputed_factor = 1.0;
-            while (precomputed_factor <= factor / 2.0) {
-                precomputed_factor *= 2.0;
+            size_t precomputed_factor = 1;
+            while (
+                precomputed_level < detail::kMaxPrecomputedLevel &&
+                static_cast<double>(precomputed_factor) <= factor / 2.0
+            ) {
+                precomputed_factor *= 2;
                 ++precomputed_level;
             }
 
-            double residual_factor = factor / precomputed_factor;
+            double residual_factor = factor / static_cast<double>(precomputed_factor);
             while (
                 precomputed_level > 0 &&
-                downsampled_size(
-                    config_.size / static_cast<size_t>(precomputed_factor),
-                    residual_factor
-                ) != n
+                downsampled_size(config_.size / precomputed_factor, residual_factor) != n
             ) {
                 precomputed_factor /= 2.0;
                 --precomputed_level;
-                residual_factor = factor / precomputed_factor;
+                residual_factor = factor / static_cast<double>(precomputed_factor);
             }
-            max_precomputed_level_ =
-                std::max(max_precomputed_level_, precomputed_level);
 
             // bstop is inclusive, and must not exceed n.
             const size_t bstop =
@@ -223,15 +225,11 @@ class PeriodogramPlan {
     /** Return the largest downsampled input size required for scratch buffers. */
     size_t max_samples() const { return max_samples_; }
 
-    /** Return the largest power-of-two input level needed by any octave. */
-    size_t max_precomputed_level() const { return max_precomputed_level_; }
-
   private:
     PeriodogramConfig config_;        ///< Validated input search parameters.
     std::vector<OctaveSpec> octaves_; ///< Ordered downsampling and transform schedule.
     size_t total_periods_ = 0;        ///< Total number of emitted period trials.
     size_t max_samples_ = 0; ///< Maximum downsampled sample count across octaves.
-    size_t max_precomputed_level_ = 0; ///< Highest power-of-two input level needed.
 };
 
 namespace detail {
@@ -248,49 +246,65 @@ void precompute_input_levels(
     size_t level_size = num_samples;
     for (size_t level = 1; level < levels.size(); ++level) {
         level_size /= 2;
-        levels[level].reserve(level_size);
+        levels[level].resize(level_size);
     }
 
-    if constexpr (std::is_same_v<T, float>) {
-        normalise<T>(
-            data_float32, num_samples, input_offset, input_noise_variance, levels[0].data()
-        );
-        for (size_t level = 1; level < levels.size(); ++level) {
-            const auto &input = levels[level - 1];
-            auto &output = levels[level];
-            for (size_t i = 0; i < input.size() / 2; ++i)
-                output.push_back(input[2 * i] + input[2 * i + 1]);
-        }
-    } else {
-        // Higher levels use unrounded sums even though each stored level is rounded.
-        const size_t max_level = levels.size() - 1;
-        std::vector<float> partial_sums(max_level);
-        constexpr size_t kChunkSize = 4096;
-        for (size_t offset = 0; offset < num_samples;) {
-            const size_t chunk_size = std::min(kChunkSize, num_samples - offset);
-            normalise<T>(
-                data_float32 + offset,
-                chunk_size,
-                input_offset,
-                input_noise_variance,
-                levels[0].data() + offset
-            );
+    normalise<T>(
+        data_float32, num_samples, input_offset, input_noise_variance, levels[0].data()
+    );
 
-            for (size_t i = 0; i < chunk_size; ++i) {
-                size_t sample_index = offset + i;
-                float carry = static_cast<float>(levels[0][sample_index]);
-                size_t completed_levels = 0;
-                while (completed_levels < max_level && (sample_index & 1) != 0) {
-                    carry += partial_sums[completed_levels];
-                    levels[completed_levels + 1].push_back(float32_to_float16(carry));
-                    ++completed_levels;
-                    sample_index >>= 1;
-                }
-                if (completed_levels < max_level)
-                    partial_sums[completed_levels] = carry;
-            }
-            offset += chunk_size;
-        }
+    const auto store_sum = [](float sum) -> T {
+        if constexpr (std::is_same_v<T, float16>)
+            return float32_to_float16(sum);
+        else
+            return sum;
+    };
+
+    const T *samples = levels[0].data();
+    const size_t num_blocks = num_samples / 8;
+    for (size_t block = 0; block < num_blocks; ++block) {
+        const size_t offset = block * 8;
+        const float x0 = static_cast<float>(samples[offset]);
+        const float x1 = static_cast<float>(samples[offset + 1]);
+        const float x2 = static_cast<float>(samples[offset + 2]);
+        const float x3 = static_cast<float>(samples[offset + 3]);
+        const float x4 = static_cast<float>(samples[offset + 4]);
+        const float x5 = static_cast<float>(samples[offset + 5]);
+        const float x6 = static_cast<float>(samples[offset + 6]);
+        const float x7 = static_cast<float>(samples[offset + 7]);
+
+        const float s01 = x0 + x1;
+        const float s23 = x2 + x3;
+        const float s45 = x4 + x5;
+        const float s67 = x6 + x7;
+        const float s0123 = s01 + s23;
+        const float s4567 = s45 + s67;
+
+        const size_t level1_offset = block * 4;
+        const size_t level2_offset = block * 2;
+        levels[1][level1_offset] = store_sum(s01);
+        levels[1][level1_offset + 1] = store_sum(s23);
+        levels[1][level1_offset + 2] = store_sum(s45);
+        levels[1][level1_offset + 3] = store_sum(s67);
+        levels[2][level2_offset] = store_sum(s0123);
+        levels[2][level2_offset + 1] = store_sum(s4567);
+        levels[3][block] = store_sum(s0123 + s4567);
+    }
+
+    const size_t tail_offset = num_blocks * 8;
+    const size_t tail_size = num_samples - tail_offset;
+    for (size_t pair = 0; pair < tail_size / 2; ++pair) {
+        const size_t offset = tail_offset + pair * 2;
+        const float sum = static_cast<float>(samples[offset]) +
+                          static_cast<float>(samples[offset + 1]);
+        levels[1][num_blocks * 4 + pair] = store_sum(sum);
+    }
+    if (tail_size >= 4) {
+        const float s01 = static_cast<float>(samples[tail_offset]) +
+                          static_cast<float>(samples[tail_offset + 1]);
+        const float s23 = static_cast<float>(samples[tail_offset + 2]) +
+                          static_cast<float>(samples[tail_offset + 3]);
+        levels[2][num_blocks * 2] = store_sum(s01 + s23);
     }
 }
 
@@ -311,10 +325,9 @@ template <typename T> class PeriodogramInput {
         size_t num_samples,
         double input_offset,
         double input_noise_variance,
-        std::vector<size_t> widths,
-        size_t max_precomputed_level
+        std::vector<size_t> widths
     )
-        : widths_(std::move(widths)), levels_(max_precomputed_level + 1) {
+        : widths_(std::move(widths)), levels_(detail::kMaxPrecomputedLevel + 1) {
         detail::require(input_noise_variance > 0.0, "input_noise_variance must be > 0");
         detail::precompute_input_levels<T>(
             data_float32,
@@ -333,9 +346,6 @@ template <typename T> class PeriodogramInput {
         detail::require(level < levels_.size(), "input downsampling level is unavailable");
         return levels_[level];
     }
-
-    /** Return the highest power-of-two input level stored by this input. */
-    size_t max_precomputed_level() const { return levels_.size() - 1; }
 
     /** Return the owned trial pulse widths. */
     const std::vector<size_t> &widths() const noexcept { return widths_; }
@@ -444,10 +454,6 @@ void compute_periodogram(
     detail::require(
         input.data().size() == plan.config().size,
         "input data length must match PeriodogramConfig.size"
-    );
-    detail::require(
-        input.max_precomputed_level() >= plan.max_precomputed_level(),
-        "input does not contain all required downsampling levels"
     );
     detail::require(
         input.widths().size() == plan.config().num_widths,

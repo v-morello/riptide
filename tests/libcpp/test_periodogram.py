@@ -60,15 +60,15 @@ def _assert_output_matches_reference(
     assert snrs.dtype == np.float32
 
     # Periods are double precision and the tolerance should be very tight
-    assert np.allclose(
-        periods, ref_periods, rtol=1e-9, atol=1e-9
-    ), "Periods do not match reference"
+    assert np.allclose(periods, ref_periods, rtol=1e-9, atol=1e-9), (
+        "Periods do not match reference"
+    )
 
     # S/N precision matters less and depends on whether half precision is enabled
     snr_atol = 0.03 if half_precision else 1e-3
-    assert np.allclose(
-        snrs, ref_snrs, rtol=1e-3, atol=snr_atol
-    ), "SNRs do not match reference"
+    assert np.allclose(snrs, ref_snrs, rtol=1e-3, atol=snr_atol), (
+        "SNRs do not match reference"
+    )
 
 
 @pytest.fixture
@@ -126,6 +126,29 @@ def test_libcpp_periodogram_accounts_for_input_offset_and_variance(
         reference_data,
         half_precision=half_precision,
     )
+
+
+@pytest.mark.parametrize("tail_size", [1, 2, 3, 4, 5, 6, 7])
+def test_libcpp_periodogram_returns_finite_outputs_with_tail_after_eight_sample_blocks(
+    tail_size: int,
+):
+    """Handle every tail shape that can add level-one or level-two sums."""
+    data = np.random.default_rng(0).standard_normal(64 + tail_size, dtype=np.float32)
+    periods, foldbins, snrs = periodogram(
+        data,
+        1.0,
+        np.asarray([1], dtype=np.uintp),
+        2.0,
+        25.0,
+        2,
+        2,
+        num_threads=1,
+    )
+
+    assert periods.size == foldbins.size
+    assert snrs.shape == (periods.size, 1)
+    assert np.isfinite(periods).all()
+    assert np.isfinite(snrs).all()
 
 
 def test_libcpp_periodogram_raises_value_error_when_num_threads_is_zero(
