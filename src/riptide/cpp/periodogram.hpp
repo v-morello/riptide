@@ -109,11 +109,13 @@ struct TransformSpec {
  * (technically, it should be called a pseudo-octave)
  */
 struct OctaveSpec {
-    double factor;    ///< Downsampling factor applied to the input time series.
-    double tau;       ///< Sampling interval after downsampling, in seconds.
-    size_t size;      ///< Number of samples after downsampling.
-    double noisevar;  ///< Per-sample noise variance in input-variance units.
-    double noisecov1; ///< Lag-1 noise covariance in input-variance units.
+    double factor;               ///< Downsampling factor applied to the input time series.
+    size_t precomputed_level;    ///< Power-of-two input level used by this octave.
+    double residual_factor;      ///< Downsampling factor applied after the input level.
+    double tau;                  ///< Sampling interval after downsampling, in seconds.
+    size_t size;                 ///< Number of samples after downsampling.
+    double noisevar;             ///< Per-sample noise variance in input-variance units.
+    double noisecov1;            ///< Lag-1 noise covariance in input-variance units.
     std::vector<TransformSpec> transform_specs; ///< Transforms at this resolution.
 };
 
@@ -160,10 +162,40 @@ class PeriodogramPlan {
             const auto [noisevar, noisecov1] =
                 downsampled_noise_moments(config_.size, factor);
 
+            size_t precomputed_level = 0;
+            double precomputed_factor = 1.0;
+            while (precomputed_factor <= factor / 2.0) {
+                precomputed_factor *= 2.0;
+                ++precomputed_level;
+            }
+
+            double residual_factor = factor / precomputed_factor;
+            while (
+                precomputed_level > 0 &&
+                downsampled_size(
+                    config_.size / static_cast<size_t>(precomputed_factor),
+                    residual_factor
+                ) != n
+            ) {
+                precomputed_factor /= 2.0;
+                --precomputed_level;
+                residual_factor = factor / precomputed_factor;
+            }
+            max_precomputed_level_ =
+                std::max(max_precomputed_level_, precomputed_level);
+
             // bstop is inclusive, and must not exceed n.
             const size_t bstop =
                 std::min({config_.bins_max, n, size_t(period_max_samples)});
-            OctaveSpec octave{factor, tau, n, noisevar, noisecov1, {}};
+            OctaveSpec octave{
+                factor,
+                precomputed_level,
+                residual_factor,
+                tau,
+                n,
+                noisevar,
+                noisecov1,
+                {}};
 
             for (size_t bins = config_.bins_min; bins <= bstop; ++bins) {
                 const size_t rows = n / bins;
@@ -191,11 +223,15 @@ class PeriodogramPlan {
     /** Return the largest downsampled input size required for scratch buffers. */
     size_t max_samples() const { return max_samples_; }
 
+    /** Return the largest power-of-two input level needed by any octave. */
+    size_t max_precomputed_level() const { return max_precomputed_level_; }
+
   private:
     PeriodogramConfig config_;        ///< Validated input search parameters.
     std::vector<OctaveSpec> octaves_; ///< Ordered downsampling and transform schedule.
     size_t total_periods_ = 0;        ///< Total number of emitted period trials.
     size_t max_samples_ = 0; ///< Maximum downsampled sample count across octaves.
+    size_t max_precomputed_level_ = 0; ///< Highest power-of-two input level needed.
 };
 
 /**
@@ -213,26 +249,77 @@ template <typename T> class PeriodogramInput {
         size_t num_samples,
         double input_offset,
         double input_noise_variance,
-        std::vector<size_t> widths
+        std::vector<size_t> widths,
+        size_t max_precomputed_level
     )
-        : widths_(widths) {
+        : widths_(std::move(widths)), levels_(max_precomputed_level + 1) {
         detail::require(input_noise_variance > 0.0, "input_noise_variance must be > 0");
-        data_.resize(num_samples);
-        // Normalise to target noise variance, the same for all input types.
-        normalise<T>(
-            data_float32, num_samples, input_offset, input_noise_variance, data_.data()
-        );
+        size_t factor = 1;
+        for (size_t level = 0; level < levels_.size(); ++level) {
+            levels_[level].reserve(num_samples / factor);
+            if (level + 1 < levels_.size())
+                factor *= 2;
+        }
+
+        levels_[0].resize(num_samples);
+        constexpr size_t kChunkSize = 4096;
+        std::vector<T> normalized_chunk(kChunkSize);
+        std::vector<float> partial_sums(max_precomputed_level);
+        std::vector<uint8_t> has_partial_sum(max_precomputed_level, false);
+
+        for (size_t offset = 0; offset < num_samples;) {
+            const size_t chunk_size = std::min(kChunkSize, num_samples - offset);
+            normalise<T>(
+                data_float32 + offset,
+                chunk_size,
+                input_offset,
+                input_noise_variance,
+                normalized_chunk.data()
+            );
+
+            for (size_t i = 0; i < chunk_size; ++i) {
+                const T sample = normalized_chunk[i];
+                levels_[0][offset + i] = sample;
+
+                float carry = static_cast<float>(sample);
+                for (size_t level = 1; level < levels_.size(); ++level) {
+                    const size_t partial_index = level - 1;
+                    if (!has_partial_sum[partial_index]) {
+                        partial_sums[partial_index] = carry;
+                        has_partial_sum[partial_index] = true;
+                        break;
+                    }
+
+                    carry += partial_sums[partial_index];
+                    has_partial_sum[partial_index] = false;
+                    if constexpr (std::is_same_v<T, float16>)
+                        levels_[level].push_back(float32_to_float16(carry));
+                    else
+                        levels_[level].push_back(carry);
+                }
+            }
+            offset += chunk_size;
+        }
     }
 
     /** Return the owned input samples in the selected computation type. */
-    const std::vector<T> &data() const noexcept { return data_; }
+    const std::vector<T> &data() const noexcept { return levels_[0]; }
+
+    /** Return the owned input samples at a power-of-two downsampling level. */
+    const std::vector<T> &data_at_level(size_t level) const {
+        detail::require(level < levels_.size(), "input downsampling level is unavailable");
+        return levels_[level];
+    }
+
+    /** Return the highest power-of-two input level stored by this input. */
+    size_t max_precomputed_level() const { return levels_.size() - 1; }
 
     /** Return the owned trial pulse widths. */
     const std::vector<size_t> &widths() const noexcept { return widths_; }
 
   private:
-    std::vector<T> data_;
     std::vector<size_t> widths_;
+    std::vector<std::vector<T>> levels_;
 };
 
 /**
@@ -261,7 +348,6 @@ template <typename T> struct PeriodogramWorkspace {
 /** Execute one downsampling octave and write its periodogram rows. */
 template <typename T>
 void process_octave(
-    const PeriodogramPlan &plan,
     const OctaveSpec &octave,
     const PeriodogramInput<T> &input,
     PeriodogramOutputView output,
@@ -273,11 +359,12 @@ void process_octave(
     const double scale = std::sqrt(1 / octave.noisevar);
     const double snr_noisecov1 =
         kFloat16TargetNoiseVariance * (octave.noisecov1 / octave.noisevar);
+    const auto &precomputed_data = input.data_at_level(octave.precomputed_level);
     scale_and_downsample<T>(
-        input.data().data(),
-        plan.config().size,
+        precomputed_data.data(),
+        precomputed_data.size(),
         scale,
-        octave.factor,
+        octave.residual_factor,
         workspace.downsample.get()
     );
 
@@ -336,6 +423,10 @@ void compute_periodogram(
         "input data length must match PeriodogramConfig.size"
     );
     detail::require(
+        input.max_precomputed_level() >= plan.max_precomputed_level(),
+        "input does not contain all required downsampling levels"
+    );
+    detail::require(
         input.widths().size() == plan.config().num_widths,
         "input widths count must match PeriodogramConfig.num_widths"
     );
@@ -349,7 +440,7 @@ void compute_periodogram(
         try {
             PeriodogramWorkspace<T> workspace(plan.max_samples());
             for (size_t i; (i = next++) < octaves.size();)
-                process_octave(plan, octaves[i], input, output, workspace);
+                process_octave(octaves[i], input, output, workspace);
         } catch (...) {
             next = octaves.size();
             throw;

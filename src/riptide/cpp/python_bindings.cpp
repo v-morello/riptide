@@ -170,11 +170,16 @@ PeriodogramResult periodogram_typed(
     double input_offset,
     double input_noise_variance
 ) {
+    const riptide::PeriodogramPlan plan(config);
     const riptide::PeriodogramInput<T> periodogram_input(
-        data, config.size, input_offset, input_noise_variance, std::move(trial_widths)
+        data,
+        config.size,
+        input_offset,
+        input_noise_variance,
+        std::move(trial_widths),
+        plan.max_precomputed_level()
     );
 
-    const riptide::PeriodogramPlan plan(config);
     const size_t length = plan.total_periods();
 
     auto periods = new_cstyle_array<double>({length});
