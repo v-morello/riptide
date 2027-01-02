@@ -200,6 +200,7 @@ class PeriodogramPlan {
 
 /**
  * Owned periodogram input data and trial widths.
+ * Holds normalised, pre-downsampled input data for multiple downsampling factors.
  */
 template <typename T> class PeriodogramInput {
   public:
