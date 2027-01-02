@@ -236,7 +236,7 @@ template <typename T> class PeriodogramInput {
             data_[3].data()
         };
 
-        pre_downsample_1248<T>(
+        pre_downsample_1248_normalise<T>(
             data_float32, num_samples, input_offset, input_noise_variance, output_pointers
         );
     }

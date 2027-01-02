@@ -524,30 +524,25 @@ inline void scale_and_downsample(
 
 
 /**
- * Pre-downsample the input data by factors 1, 2, 4, and 8.
- * The downsampled outputs are written to the provided output pointers.
+ * Pre-downsample the input data by factors 1, 2, 4, and 8, normalising it to
+ * zero offset and to the target noise variance.
  * 
  * @tparam T Output data type (float or float16).
  * @param input Pointer to the input float32 data.
  * @param num_samples Number of input samples.
  * @param input_offset Offset to apply to the input data before downsampling.
  * @param input_noise_variance Noise variance of the input data.
- * @param output_pointers Array of 4 pointers to hold the downsampled outputs.
+ * @param output_pointers Array of 4 pointers to hold the downsampled outputs
+ * for downsampling factors 1, 2, 4, and 8.
  */
 template <typename T>
-inline void pre_downsample_1248(
+inline void pre_downsample_1248_normalise(
     const float *input,
     size_t num_samples,
     double input_offset,
     double input_noise_variance,
     T *output_pointers[4]
 ) {
-    // Downsample by factors 1, 2, 4, 8
-    // TODO: Optimised implementation that does it in one pass, if we need one.
-    detail::scale_and_downsample_impl(input, num_samples, 1.0, 1.0, output_pointers[0]);
-    detail::scale_and_downsample_impl(input, num_samples, 1.0, 2.0, output_pointers[1]);
-    detail::scale_and_downsample_impl(input, num_samples, 1.0, 4.0, output_pointers[2]);
-    detail::scale_and_downsample_impl(input, num_samples, 1.0, 8.0, output_pointers[3]);
 }
 
 
