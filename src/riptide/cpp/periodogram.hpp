@@ -222,10 +222,21 @@ template <typename T> class PeriodogramInput {
     )
         : widths_(widths) {
         detail::require(input_noise_variance > 0.0, "input_noise_variance must be > 0");
-        data_.resize(num_samples);
-        // Normalise to target noise variance, the same for all input types.
-        normalise<T>(
-            data_float32, num_samples, input_offset, input_noise_variance, data_.data()
+        
+        data_[0].resize(downsampled_size(num_samples, 1.0));
+        data_[1].resize(downsampled_size(num_samples, 2.0));
+        data_[2].resize(downsampled_size(num_samples, 4.0));
+        data_[3].resize(downsampled_size(num_samples, 8.0));
+
+        T* output_pointers[4] = {
+            data_[0].data(),
+            data_[1].data(),
+            data_[2].data(),
+            data_[3].data()
+        };
+
+        pre_downsample_1248<T>(
+            data_float32, num_samples, input_offset, input_noise_variance, output_pointers
         );
     }
 
