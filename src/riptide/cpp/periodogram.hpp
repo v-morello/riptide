@@ -100,21 +100,28 @@ struct DownsampleSpec {
     constexpr static double kClearanceFactor = 2.1;
 
     double factor;      ///< Overall downsampling factor.
+    double tau;         ///< Sampling interval after downsampling, in seconds.
     size_t pre_level;   ///< Pre-downsampling level, can be 0, 1, 2 or 3.
     size_t pre_factor;  ///< Downsampling factor, equal to 2^pre_level.
     double post_factor; ///< Post-downsampling factor, such that factor = pre_factor * post_factor.
-    size_t size; ///< Number of output samples after downsampling.
+    size_t size;        ///< Number of output samples after downsampling.
+    double noisevar;    ///< Per-sample noise variance in input-variance units, after downsampling.
+    double noisecov1;   ///< Lag-1 noise covariance in input-variance units, after downsampling.
 
     /**
      * @brief Construct a DownsampleSpec for the given input size and downsampling factor.
      * 
-     * @param input_size_ Number of input samples before downsampling.
+     * @param input_size Number of input samples before downsampling.
+     * @param tsamp Sampling interval of the input time series, in seconds.
      * @param ds_factor Downsampling factor.
+     * @param noisevar_in Input noise variance, in input-variance units.
+     * @param noisecov1_in Input lag-1 noise covariance, in input-variance units.
      */
-    explicit DownsampleSpec(size_t input_size, double ds_factor) {
+    explicit DownsampleSpec(size_t input_size, double tsamp, double ds_factor, double noisevar_in = 1.0, double noisecov1_in = 0.0) {
         if (ds_factor < 1.0) throw std::invalid_argument("Downsampling factor must be >= 1.0");
 
         factor = ds_factor;
+        tau = tsamp * factor;
         
         const double f = factor / kClearanceFactor;
         if (f >= 4.0) pre_level = 3;
@@ -129,6 +136,12 @@ struct DownsampleSpec {
         // each with its own size truncation.
         const size_t pre_ds_size = downsampled_size(input_size, pre_factor);
         size = downsampled_size(pre_ds_size, post_factor);
+
+        // Also take the double pass into account for noise variance and covariance.
+        const auto [var, cov1] = downsampled_noise_moments(pre_ds_size, post_factor);
+        const double scale = pre_factor * post_factor;
+        noisevar = scale * var * noisevar_in;
+        noisecov1 = scale * cov1 * noisevar_in;
     }
 };
 
