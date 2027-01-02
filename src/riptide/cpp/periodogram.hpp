@@ -241,7 +241,9 @@ template <typename T> class PeriodogramInput {
     }
 
     /** Return the owned input samples in the selected computation type. */
-    const std::vector<T> &data() const noexcept { return data_; }
+    // NOTE: For now, we only expose the data corresponding to the 1x downsampling factor.
+    // TODO: Octave processing should eventually pick up the right downsampled input based on the factor.
+    const std::vector<T> &data() const noexcept { return data_[0]; }
 
     /** Returns the pre-downsampled input index for the given downsampling factor. */
     const size_t pre_downsampled_index(double factor) const {
