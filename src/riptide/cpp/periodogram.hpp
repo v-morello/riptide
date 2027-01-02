@@ -93,6 +93,44 @@ inline void validate_periodogram_config(PeriodogramConfig const &config) {
     // the maximum allowable trial period is reached
 }
 
+struct DownsampleSpec {
+    /// @brief Safety clearance factor for downsampling. When downsampling by
+    /// a factor f, choose the input corresponding to the largest pre-downsampling
+    /// factor k such that k <= f / kClearanceFactor.
+    constexpr static double kClearanceFactor = 2.1;
+
+    double factor;      ///< Overall downsampling factor.
+    size_t pre_level;   ///< Pre-downsampling level, can be 0, 1, 2 or 3.
+    size_t pre_factor;  ///< Downsampling factor, equal to 2^pre_level.
+    double post_factor; ///< Post-downsampling factor, such that factor = pre_factor * post_factor.
+    size_t size; ///< Number of output samples after downsampling.
+
+    /**
+     * @brief Construct a DownsampleSpec for the given input size and downsampling factor.
+     * 
+     * @param input_size_ Number of input samples before downsampling.
+     * @param ds_factor Downsampling factor.
+     */
+    explicit DownsampleSpec(size_t input_size, double ds_factor) {
+        if (ds_factor < 1.0) throw std::invalid_argument("Downsampling factor must be >= 1.0");
+
+        factor = ds_factor;
+        
+        const double f = factor / kClearanceFactor;
+        if (f >= 4.0) pre_level = 3;
+        else if (f >= 2.0) pre_level = 2;
+        else if (f >= 1.0) pre_level = 1;
+        else pre_level = 0;
+
+        pre_factor = size_t(1) << pre_level;
+        post_factor = factor / pre_factor;
+        
+        // Be careful about output size calculation, this is a two-pass downsampling
+        const size_t pre_ds_size = downsampled_size(input_size, pre_factor);
+        size = downsampled_size(pre_ds_size, post_factor);
+    }
+};
+
 /**
  * Description of one FFA transform and the rows it contributes to the output.
  */
@@ -152,9 +190,16 @@ class PeriodogramPlan {
 
         for (size_t octave_index = 0; octave_index < num_octaves; ++octave_index) {
             const double factor = ds_ini * std::pow(ds_geo, octave_index);
+            
+
+
             const double tau = factor * config_.tsamp;
             const double period_max_samples = config_.period_max / tau;
-            const size_t ds_size = downsampled_size(config_.size, factor);
+
+            const size_t pre_ds_level = 0; // TODO
+            const size_t pre_ds_factor = size_t{1} << pre_ds_level;
+            const size_t pre_ds_size = downsampled_size(config_.size, pre_ds_factor);
+            const size_t ds_size = downsampled_size(pre_ds_size, factor);
 
             check_downsampling_factor(config_.size, factor);
             const auto [noisevar, noisecov1] =
@@ -208,11 +253,6 @@ template <typename T> class PeriodogramInput {
         std::is_same_v<T, float> || std::is_same_v<T, float16>,
         "Periodogram input type must be float or float16"
     );
-
-    /// @brief Safety clearance factor for downsampling. When downsampling by
-    /// a factor f, choose the input corresponding to the largest pre-downsampling
-    /// factor k such that k <= f / kClearanceFactor.
-    constexpr static double kClearanceFactor = 2.1;
 
     PeriodogramInput(
         const float *data_float32,
