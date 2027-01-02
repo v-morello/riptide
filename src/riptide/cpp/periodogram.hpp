@@ -208,6 +208,11 @@ template <typename T> class PeriodogramInput {
         "Periodogram input type must be float or float16"
     );
 
+    /// @brief Safety clearance factor for downsampling. When downsampling by
+    /// a factor f, choose the input corresponding to the largest pre-downsampling
+    /// factor k such that k <= f / kClearanceFactor.
+    constexpr static double kClearanceFactor = 2.1;
+
     PeriodogramInput(
         const float *data_float32,
         size_t num_samples,
@@ -227,12 +232,22 @@ template <typename T> class PeriodogramInput {
     /** Return the owned input samples in the selected computation type. */
     const std::vector<T> &data() const noexcept { return data_; }
 
+    /** Returns the pre-downsampled input index for the given downsampling factor. */
+    const size_t pre_downsampled_index(double factor) const {
+        if (factor < 1.0) throw std::invalid_argument("Unsupported downsampling factor");
+        const double f = factor / kClearanceFactor;
+        if (f >= 4.0) return 3;
+        if (f >= 2.0) return 2;
+        if (f >= 1.0) return 1;
+        return 0;
+    }
+
     /** Return the owned trial pulse widths. */
     const std::vector<size_t> &widths() const noexcept { return widths_; }
 
   private:
-    std::vector<T> data_;
-    std::vector<size_t> widths_;
+    std::vector<T> data_[4];     ///< Pre-downsampled and normalised input for factors 1, 2, 4, 8.
+    std::vector<size_t> widths_; ///< Owned trial pulse widths.
 };
 
 /**
