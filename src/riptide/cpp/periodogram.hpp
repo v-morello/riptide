@@ -154,19 +154,19 @@ class PeriodogramPlan {
             const double factor = ds_ini * std::pow(ds_geo, octave_index);
             const double tau = factor * config_.tsamp;
             const double period_max_samples = config_.period_max / tau;
-            const size_t n = downsampled_size(config_.size, factor);
+            const size_t ds_size = downsampled_size(config_.size, factor);
 
             check_downsampling_factor(config_.size, factor);
             const auto [noisevar, noisecov1] =
                 downsampled_noise_moments(config_.size, factor);
 
-            // bstop is inclusive, and must not exceed n.
+            // bstop is inclusive, and must not exceed ds_size.
             const size_t bstop =
-                std::min({config_.bins_max, n, size_t(period_max_samples)});
-            OctaveSpec octave{factor, tau, n, noisevar, noisecov1, {}};
+                std::min({config_.bins_max, ds_size, size_t(period_max_samples)});
+            OctaveSpec octave{factor, tau, ds_size, noisevar, noisecov1, {}};
 
             for (size_t bins = config_.bins_min; bins <= bstop; ++bins) {
-                const size_t rows = n / bins;
+                const size_t rows = ds_size / bins;
                 const double period_ceil = std::min(period_max_samples, bins + 1.0);
                 const size_t rows_eval = usable_ffa_rows(rows, bins, period_ceil);
 
