@@ -99,14 +99,13 @@ struct DownsampleSpec {
     /// factor k such that k <= f / kClearanceFactor.
     constexpr static double kClearanceFactor = 2.1;
 
-    double factor;      ///< Overall downsampling factor.
-    double tau;         ///< Sampling interval after downsampling, in seconds.
-    size_t pre_level;   ///< Pre-downsampling level, can be 0, 1, 2 or 3.
-    size_t pre_factor;  ///< Downsampling factor, equal to 2^pre_level.
-    double post_factor; ///< Post-downsampling factor, such that factor = pre_factor * post_factor.
-    size_t size;        ///< Number of output samples after downsampling.
-    double noisevar;    ///< Per-sample noise variance in input-variance units, after downsampling.
-    double noisecov1;   ///< Lag-1 noise covariance in input-variance units, after downsampling.
+    double factor;       ///< Overall downsampling factor.
+    double tau;          ///< Sampling interval after downsampling, in seconds.
+    size_t pre_level;    ///< Pre-downsampling level, can be 0, 1, 2 or 3.
+    size_t pre_factor;   ///< Downsampling factor, equal to 2^pre_level.
+    size_t pre_size;     ///< Number of samples after pre-downsampling.
+    double post_factor;  ///< Post-downsampling factor, such that factor = pre_factor * post_factor.
+    size_t size;         ///< Number of output samples after downsampling.
 
     /**
      * @brief Construct a DownsampleSpec for the given input size and downsampling factor.
@@ -114,10 +113,8 @@ struct DownsampleSpec {
      * @param input_size Number of input samples before downsampling.
      * @param tsamp Sampling interval of the input time series, in seconds.
      * @param ds_factor Downsampling factor.
-     * @param noisevar_in Input noise variance, in input-variance units.
-     * @param noisecov1_in Input lag-1 noise covariance, in input-variance units.
      */
-    explicit DownsampleSpec(size_t input_size, double tsamp, double ds_factor, double noisevar_in = 1.0, double noisecov1_in = 0.0) {
+    explicit DownsampleSpec(size_t input_size, double tsamp, double ds_factor) {
         if (ds_factor < 1.0) throw std::invalid_argument("Downsampling factor must be >= 1.0");
 
         factor = ds_factor;
@@ -134,14 +131,8 @@ struct DownsampleSpec {
         
         // Be careful about output size calculation, this is a two-pass downsampling,
         // each with its own size truncation.
-        const size_t pre_ds_size = downsampled_size(input_size, pre_factor);
-        size = downsampled_size(pre_ds_size, post_factor);
-
-        // Also take the double pass into account for noise variance and covariance.
-        const auto [var, cov1] = downsampled_noise_moments(pre_ds_size, post_factor);
-        const double scale = pre_factor * post_factor;
-        noisevar = scale * var * noisevar_in;
-        noisecov1 = scale * cov1 * noisevar_in;
+        pre_size = downsampled_size(input_size, pre_factor);
+        size = downsampled_size(pre_size, post_factor);
     }
 };
 
@@ -203,6 +194,7 @@ class PeriodogramPlan {
             
             DownsampleSpec downsample_spec(config_.size, config_.tsamp, factor);
             const size_t ds_size = downsample_spec.size;
+            const double period_max_samples = config_.period_max / downsample_spec.tau;
 
             // bins_max is inclusive, and must not exceed ds_size.
             const size_t bins_max =
@@ -280,23 +272,14 @@ template <typename T> class PeriodogramInput {
         );
     }
 
-    /** Return the owned input samples in the selected computation type. */
-    // NOTE: For now, we only expose the data corresponding to the 1x downsampling factor.
-    // TODO: Octave processing should eventually pick up the right downsampled input based on the factor.
-    const std::vector<T> &data() const noexcept { return data_[0]; }
-
-    /** Returns the pre-downsampled input index for the given downsampling factor. */
-    const size_t pre_downsampled_index(double factor) const {
-        if (factor < 1.0) throw std::invalid_argument("Unsupported downsampling factor");
-        const double f = factor / kClearanceFactor;
-        if (f >= 4.0) return 3;
-        if (f >= 2.0) return 2;
-        if (f >= 1.0) return 1;
-        return 0;
-    }
+    /** Return the input data for the given pre-downsampling level (0 for 1x, 1 for 2x, 2 for 4x, 3 for 8x). */
+    const std::vector<T> &data_for_level(size_t level) const noexcept { return data_[level]; }
 
     /** Return the owned trial pulse widths. */
     const std::vector<size_t> &widths() const noexcept { return widths_; }
+
+    /** Return the original number of input samples. */
+    size_t original_size() const noexcept { return data_[0].size(); }
 
   private:
     std::vector<T> data_[4];     ///< Pre-downsampled and normalised input for factors 1, 2, 4, 8.
@@ -337,19 +320,24 @@ void process_octave(
 ) {
     const size_t num_widths = input.widths().size();
 
-    // Keep each octave at the same target noise variance for either storage type.
-    const double scale = std::sqrt(1 / octave.noisevar);
-    const double snr_noisecov1 =
-        kFloat16TargetNoiseVariance * (octave.noisecov1 / octave.noisevar);
+    // Pre-downsampled input has zero mean and target noise variance.
+    // In post-downsampling, we want to scale the pre-downsampled input so that
+    // it also has the target noise variance.
+    const auto [var, cov1] = downsampled_noise_moments(octave.downsample_spec.pre_size, octave.downsample_spec.post_factor);
+    const double scale = std::sqrt(1.0 / var);
+
     scale_and_downsample<T>(
-        input.data().data(),
-        plan.config().size,
+        input.data_for_level(octave.downsample_spec.pre_level).data(),
+        octave.downsample_spec.pre_size,
         scale,
-        octave.factor,
+        octave.downsample_spec.post_factor,
         workspace.downsample.get()
     );
 
     const T *downsampled_input = workspace.downsample.get();
+
+    constexpr double post_noisevar = kFloat16TargetNoiseVariance;
+    const double post_noisecov1 = kFloat16TargetNoiseVariance * (cov1 / var);
 
     for (const auto &tspec : octave.transform_specs) {
         transform(
@@ -366,14 +354,14 @@ void process_octave(
             tspec.bins,
             input.widths(),
             tspec.rows * kFloat16TargetNoiseVariance,
-            tspec.rows * snr_noisecov1,
+            tspec.rows * post_noisecov1,
             output.snr + tspec.output_offset * num_widths
         );
 
         for (size_t s = 0; s < tspec.rows_eval; ++s) {
             const size_t output_index = tspec.output_offset + s;
             output.periods[output_index] =
-                octave.tau * trial_period_samples(tspec.rows, tspec.bins, s);
+                octave.downsample_spec.tau * trial_period_samples(tspec.rows, tspec.bins, s);
             output.foldbins[output_index] = tspec.bins;
         }
     }
@@ -400,7 +388,7 @@ void compute_periodogram(
 ) {
     detail::require(max_threads > 0, "num_threads must be > 0");
     detail::require(
-        input.data().size() == plan.config().size,
+        input.original_size() == plan.config().size,
         "input data length must match PeriodogramConfig.size"
     );
     detail::require(
