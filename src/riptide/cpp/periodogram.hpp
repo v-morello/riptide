@@ -353,7 +353,7 @@ void process_octave(
             tspec.rows_eval,
             tspec.bins,
             input.widths(),
-            tspec.rows * kFloat16TargetNoiseVariance,
+            tspec.rows * post_noisevar,
             tspec.rows * post_noisecov1,
             output.snr + tspec.output_offset * num_widths
         );
