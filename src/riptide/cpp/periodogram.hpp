@@ -125,7 +125,8 @@ struct DownsampleSpec {
         pre_factor = size_t(1) << pre_level;
         post_factor = factor / pre_factor;
         
-        // Be careful about output size calculation, this is a two-pass downsampling
+        // Be careful about output size calculation, this is a two-pass downsampling,
+        // each with its own size truncation.
         const size_t pre_ds_size = downsampled_size(input_size, pre_factor);
         size = downsampled_size(pre_ds_size, post_factor);
     }
