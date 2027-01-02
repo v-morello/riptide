@@ -543,6 +543,22 @@ inline void pre_downsample_1248_normalise(
     double input_noise_variance,
     T *output_pointers[4]
 ) {
+    normalise(input, num_samples, input_offset, input_noise_variance, output_pointers[0]);
+
+    for (size_t output_index = 1; output_index < 4; ++output_index) {
+        const size_t factor_size = size_t{1} << output_index;
+        if (num_samples < factor_size)
+            continue;
+
+        const double factor = static_cast<double>(factor_size);
+        scale_and_downsample<T>(
+            output_pointers[0],
+            num_samples,
+            1.0 / std::sqrt(factor),
+            factor,
+            output_pointers[output_index]
+        );
+    }
 }
 
 
