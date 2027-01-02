@@ -161,12 +161,8 @@ struct TransformSpec {
  * (technically, it should be called a pseudo-octave)
  */
 struct OctaveSpec {
-    double factor;    ///< Downsampling factor applied to the input time series.
-    double tau;       ///< Sampling interval after downsampling, in seconds.
-    size_t size;      ///< Number of samples after downsampling.
-    double noisevar;  ///< Per-sample noise variance in input-variance units.
-    double noisecov1; ///< Lag-1 noise covariance in input-variance units.
-    std::vector<TransformSpec> transform_specs; ///< Transforms at this resolution.
+    DownsampleSpec downsample_spec; ///< Downsampling configuration for this octave.
+    std::vector<TransformSpec> transform_specs; ///< Transforms at the downsampled resolution.
 };
 
 /**
@@ -205,26 +201,15 @@ class PeriodogramPlan {
         for (size_t octave_index = 0; octave_index < num_octaves; ++octave_index) {
             const double factor = ds_ini * std::pow(ds_geo, octave_index);
             
+            DownsampleSpec downsample_spec(config_.size, config_.tsamp, factor);
+            const size_t ds_size = downsample_spec.size;
 
-
-            const double tau = factor * config_.tsamp;
-            const double period_max_samples = config_.period_max / tau;
-
-            const size_t pre_ds_level = 0; // TODO
-            const size_t pre_ds_factor = size_t{1} << pre_ds_level;
-            const size_t pre_ds_size = downsampled_size(config_.size, pre_ds_factor);
-            const size_t ds_size = downsampled_size(pre_ds_size, factor);
-
-            check_downsampling_factor(config_.size, factor);
-            const auto [noisevar, noisecov1] =
-                downsampled_noise_moments(config_.size, factor);
-
-            // bstop is inclusive, and must not exceed ds_size.
-            const size_t bstop =
+            // bins_max is inclusive, and must not exceed ds_size.
+            const size_t bins_max =
                 std::min({config_.bins_max, ds_size, size_t(period_max_samples)});
-            OctaveSpec octave{factor, tau, ds_size, noisevar, noisecov1, {}};
+            OctaveSpec octave{downsample_spec, {}};
 
-            for (size_t bins = config_.bins_min; bins <= bstop; ++bins) {
+            for (size_t bins = config_.bins_min; bins <= bins_max; ++bins) {
                 const size_t rows = ds_size / bins;
                 const double period_ceil = std::min(period_max_samples, bins + 1.0);
                 const size_t rows_eval = usable_ffa_rows(rows, bins, period_ceil);
