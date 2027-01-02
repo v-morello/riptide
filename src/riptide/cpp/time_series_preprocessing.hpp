@@ -522,45 +522,148 @@ inline void scale_and_downsample(
     detail::scale_and_downsample_impl(input, num_samples, scale, factor, output);
 }
 
+// Replacement for pre_downsample_1248_normalise in the time series
+// preprocessing header. Paste inside `namespace riptide`, over the old version.
+
+namespace detail {
+
+inline void store_sample(float value, float *output) { *output = value; }
+
+inline void store_sample(float value, float16 *output) {
+    *output = float32_to_float16(value);
+}
+
+#if RIPTIDE_FLOAT16_USE_SIMD
+
+inline void store_vector(__m256 v, float *output) { _mm256_storeu_ps(output, v); }
+
+inline void store_vector(__m256 v, float16 *output) {
+    _mm_storeu_si128(
+        reinterpret_cast<__m128i *>(output),
+        _mm256_cvtps_ph(v, RIPTIDE_FLOAT16_ROUNDING)
+    );
+}
+
+/** Sums of adjacent pairs of the 16 values in (a, b), preserving order. */
+inline __m256 pair_sums(__m256 a, __m256 b) {
+    // hadd works within 128-bit lanes, so regroup the lanes first
+    return _mm256_hadd_ps(
+        _mm256_permute2f128_ps(a, b, 0x20), _mm256_permute2f128_ps(a, b, 0x31)
+    );
+}
+
+#endif // RIPTIDE_FLOAT16_USE_SIMD
+
+} // namespace detail
 
 /**
  * Pre-downsample the input data by factors 1, 2, 4, and 8, normalising it to
- * zero offset and to the target noise variance.
- * 
+ * zero offset and to the target noise variance, in a single pass over the input.
+ *
+ * Downsampled outputs are computed from the normalised float32 values, so they
+ * are rounded to the storage type only once.
+ *
  * @tparam T Output data type (float or float16).
  * @param input Pointer to the input float32 data.
  * @param num_samples Number of input samples.
  * @param input_offset Offset to apply to the input data before downsampling.
  * @param input_noise_variance Noise variance of the input data.
  * @param output_pointers Array of 4 pointers to hold the downsampled outputs
- * for downsampling factors 1, 2, 4, and 8.
+ * for downsampling factors 1, 2, 4, and 8. The output for factor f must have
+ * capacity for `num_samples / f` elements (rounded down).
+ * @throws std::invalid_argument If the variance is not strictly positive.
  */
 template <typename T>
 inline void pre_downsample_1248_normalise(
-    const float *input,
+    const float *__restrict__ input,
     size_t num_samples,
     double input_offset,
     double input_noise_variance,
     T *output_pointers[4]
 ) {
-    normalise(input, num_samples, input_offset, input_noise_variance, output_pointers[0]);
+    detail::require(
+        input_noise_variance > 0.0, "Input noise variance must be positive"
+    );
 
-    for (size_t output_index = 1; output_index < 4; ++output_index) {
-        const size_t factor_size = size_t{1} << output_index;
-        if (num_samples < factor_size)
+    const float offset = static_cast<float>(input_offset);
+    const float scale =
+        static_cast<float>(kFloat16TargetNoiseStddev / std::sqrt(input_noise_variance));
+    // Each output is a sum of f samples, rescaled by 1 / sqrt(f)
+    const float scale2 = static_cast<float>(1.0 / std::sqrt(2.0));
+    const float scale4 = 0.5f;
+    const float scale8 = static_cast<float>(1.0 / std::sqrt(8.0));
+
+    T *__restrict__ out1 = output_pointers[0];
+    T *__restrict__ out2 = output_pointers[1];
+    T *__restrict__ out4 = output_pointers[2];
+    T *__restrict__ out8 = output_pointers[3];
+    size_t i = 0;
+
+#if RIPTIDE_FLOAT16_USE_SIMD
+    constexpr size_t kWidth = 8;
+    // 64 input samples yield exactly one full vector of factor-8 outputs
+    constexpr size_t kBlockSize = 8 * kWidth;
+    const size_t simd_end = num_samples - (num_samples % kBlockSize);
+    const __m256 voffset = _mm256_set1_ps(offset);
+    const __m256 vscale = _mm256_set1_ps(scale);
+    const __m256 vscale2 = _mm256_set1_ps(scale2);
+    const __m256 vscale4 = _mm256_set1_ps(scale4);
+    const __m256 vscale8 = _mm256_set1_ps(scale8);
+
+    for (; i < simd_end; i += kBlockSize) {
+        __m256 v[8];
+        for (size_t j = 0; j < 8; ++j) {
+            const __m256 x = _mm256_loadu_ps(input + i + j * kWidth);
+            v[j] = _mm256_mul_ps(_mm256_sub_ps(x, voffset), vscale);
+            detail::store_vector(v[j], out1 + i + j * kWidth);
+        }
+
+        __m256 s2[4];
+        for (size_t j = 0; j < 4; ++j) {
+            s2[j] = detail::pair_sums(v[2 * j], v[2 * j + 1]);
+            detail::store_vector(
+                _mm256_mul_ps(s2[j], vscale2), out2 + i / 2 + j * kWidth
+            );
+        }
+
+        __m256 s4[2];
+        for (size_t j = 0; j < 2; ++j) {
+            s4[j] = detail::pair_sums(s2[2 * j], s2[2 * j + 1]);
+            detail::store_vector(
+                _mm256_mul_ps(s4[j], vscale4), out4 + i / 4 + j * kWidth
+            );
+        }
+
+        const __m256 s8 = detail::pair_sums(s4[0], s4[1]);
+        detail::store_vector(_mm256_mul_ps(s8, vscale8), out8 + i / 8);
+    }
+#endif // RIPTIDE_FLOAT16_USE_SIMD
+
+    // Scalar fallback, which also handles the SIMD tail. `i` is a multiple of 8
+    // here. Incomplete trailing groups are never written.
+    float sum2 = 0.0f;
+    float sum4 = 0.0f;
+    float sum8 = 0.0f;
+    for (; i < num_samples; ++i) {
+        const float v = (input[i] - offset) * scale;
+        detail::store_sample(v, out1 + i);
+        sum2 += v;
+        if ((i & 1) != 1)
             continue;
-
-        const double factor = static_cast<double>(factor_size);
-        scale_and_downsample<T>(
-            output_pointers[0],
-            num_samples,
-            1.0 / std::sqrt(factor),
-            factor,
-            output_pointers[output_index]
-        );
+        detail::store_sample(sum2 * scale2, out2 + i / 2);
+        sum4 += sum2;
+        sum2 = 0.0f;
+        if ((i & 3) != 3)
+            continue;
+        detail::store_sample(sum4 * scale4, out4 + i / 4);
+        sum8 += sum4;
+        sum4 = 0.0f;
+        if ((i & 7) != 7)
+            continue;
+        detail::store_sample(sum8 * scale8, out8 + i / 8);
+        sum8 = 0.0f;
     }
 }
-
 
 } // namespace riptide
 
